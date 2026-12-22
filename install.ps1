@@ -79,7 +79,10 @@ Write-Output "=================================================="
 Write-Output ""
 
 # Detect local repository vs remote (irm | iex) execution
-$ScriptPath = $MyInvocation.MyCommand.Path
+$ScriptPath = ""
+if ($MyInvocation -and $MyInvocation.MyCommand -and ($MyInvocation.MyCommand.PSObject.Properties["Path"])) {
+    $ScriptPath = $MyInvocation.MyCommand.Path
+}
 $LocalEngine = ""
 if ($ScriptPath) {
     $ScriptDir = Split-Path -Parent $ScriptPath
@@ -110,7 +113,8 @@ if ($LocalEngine) {
 $ForwardMap = @{
     TargetUserProfile = $env:USERPROFILE
 }
-$ForwardCliArgs = @("-TargetUserProfile", $env:USERPROFILE)
+$QuotedUserProfile = "`"$env:USERPROFILE`""
+$ForwardCliArgs = @("-TargetUserProfile", $QuotedUserProfile)
 
 if ($InstallGuard) { $ForwardMap["InstallGuard"] = $true; $ForwardCliArgs += "-InstallGuard" }
 if ($NoGuard) { $ForwardMap["NoGuard"] = $true; $ForwardCliArgs += "-NoGuard" }
@@ -136,12 +140,14 @@ $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
 
 if ($Status) {
     & $EnginePath @ForwardMap
-    exit $LASTEXITCODE
+    if (Test-Path variable:LASTEXITCODE) { exit $LASTEXITCODE }
+    exit 0
 }
 
 if (-not $IsAdmin) {
     Write-Output "[INFO] Administrator privileges required. Requesting UAC elevation..."
-    $ArgList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $EnginePath) + $ForwardCliArgs
+    $QuotedEnginePath = "`"$EnginePath`""
+    $ArgList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $QuotedEnginePath) + $ForwardCliArgs
     if (-not $NonInteractive) {
         $ArgList += "-PauseOnExit"
     }
@@ -154,4 +160,5 @@ if (-not $IsAdmin) {
 }
 
 & $EnginePath @ForwardMap
-exit $LASTEXITCODE
+if (Test-Path variable:LASTEXITCODE) { exit $LASTEXITCODE }
+exit 0

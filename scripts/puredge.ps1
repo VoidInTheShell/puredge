@@ -15,20 +15,39 @@ param(
     [switch]$Status,
     [switch]$Uninstall,
     [switch]$NonInteractive,
-    [switch]$PauseOnExit
+    [switch]$PauseOnExit,
+    [string]$InstallRoot = "C:\ProgramData\PureEdge",
+    [string]$HostsPath = "C:\Windows\System32\drivers\etc\hosts",
+    [string]$EdgePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\Edge",
+    [string]$EdgeWowForcelistKey = "HKLM:\SOFTWARE\WOW6432Node\Policies\Microsoft\Edge\ExtensionInstallForcelist",
+    [string]$EdgeUpdatePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate",
+    [string]$EdgeUpdateStateKey = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate",
+    [string]$UsersRoot = "C:\Users",
+    [string[]]$SystemShortcutRoots = @("C:\Users\Public\Desktop", "C:\ProgramData\Microsoft\Windows\Start Menu"),
+    [switch]$SkipFlushDns,
+    [switch]$SkipAdminCheck,
+    [switch]$SkipScheduledTask,
+    [ValidateSet("Auto", "Running", "Stopped")]
+    [string]$ForceEdgeRunningState = "Auto"
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Continue"
 
-$InstallRoot = "C:\ProgramData\PureEdge"
+$DefaultHostsPath = "C:\Windows\System32\drivers\etc\hosts"
+$DefaultEdgePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
+$DefaultEdgeWowForcelistKey = "HKLM:\SOFTWARE\WOW6432Node\Policies\Microsoft\Edge\ExtensionInstallForcelist"
+$DefaultEdgeUpdatePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate"
+$DefaultEdgeUpdateStateKey = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate"
+$DefaultUsersRoot = "C:\Users"
+$DefaultSystemShortcutRoots = @("C:\Users\Public\Desktop", "C:\ProgramData\Microsoft\Windows\Start Menu")
+
 $ConfigPath = Join-Path $InstallRoot "config.json"
 $GuardDestPath = Join-Path $InstallRoot "puredge-guard.ps1"
 $EngineDestPath = Join-Path $InstallRoot "puredge.ps1"
 $LogPath = Join-Path $InstallRoot "guard.log"
 $TaskFolder = "\PureEdge\"
 $TaskName = "PureEdgeGuard"
-$HostsPath = "C:\Windows\System32\drivers\etc\hosts"
 $HostsMarkerStart = "# >>> puredge cloud-config block >>>"
 $HostsMarkerEnd = "# <<< puredge cloud-config block <<<"
 
@@ -49,7 +68,18 @@ foreach ($item in $AllowlistIds) {
 }
 
 function Test-IsAdministrator {
+    if ($SkipAdminCheck) {
+        return $true
+    }
     return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function ConvertTo-RegExePath {
+    param([string]$PsRegPath)
+    if (-not $PsRegPath) { return "" }
+    $out = $PsRegPath -replace "^HKLM:\\", "HKLM\"
+    $out = $out -replace "^HKCU:\\", "HKCU\"
+    return $out
 }
 
 function Get-DetectedNtpExtensionIds {
@@ -60,26 +90,42 @@ function Get-DetectedNtpExtensionIds {
         return $found
     }
 
-    $profileDirs = Get-ChildItem -Path $userData -Directory -ErrorAction SilentlyContinue | Where-Object {
+    $profileDirs = @(Get-ChildItem -Path $userData -Directory -ErrorAction SilentlyContinue | Where-Object {
         ($_.Name -eq "Default") -or ($_.Name -like "Profile *")
-    }
+    })
     foreach ($pDir in $profileDirs) {
-        # Check Preferences -> extensions.chrome_url_overrides.newtab
+        # Check Preferences -> extensions.chrome_url_overrides.newtab and blocked_low_trust_policy_installs
         $prefsPath = Join-Path $pDir.FullName "Preferences"
         if (Test-Path $prefsPath) {
             try {
-                $pJson = Get-Content -Path $prefsPath -Raw -Encoding UTF8 | ConvertFrom-Json
-                if (($pJson.PSObject.Properties["extensions"]) -and ($pJson.extensions.PSObject.Properties["chrome_url_overrides"]) -and ($pJson.extensions.chrome_url_overrides.PSObject.Properties["newtab"])) {
-                    foreach ($entry in $pJson.extensions.chrome_url_overrides.newtab) {
-                        if ($entry.entry -match "chrome-extension://([a-p]{32})/") {
-                            $found += $Matches[1]
+                $pRaw = Get-Content -Path $prefsPath -Raw -Encoding UTF8
+                if ($pRaw) {
+                    $pJson = $pRaw | ConvertFrom-Json
+                    if ($pJson -and ($pJson.PSObject.Properties["extensions"]) -and ($null -ne $pJson.extensions)) {
+                        if (($pJson.extensions.PSObject.Properties["chrome_url_overrides"]) -and ($null -ne $pJson.extensions.chrome_url_overrides) -and ($pJson.extensions.chrome_url_overrides.PSObject.Properties["newtab"])) {
+                            foreach ($entry in $pJson.extensions.chrome_url_overrides.newtab) {
+                                if (($entry -is [PSCustomObject]) -and ($entry.PSObject.Properties["entry"]) -and ($entry.entry -match "chrome-extension://([a-p]{32})/")) {
+                                    $found += $Matches[1]
+                                } elseif (($entry -is [string]) -and ($entry -match "chrome-extension://([a-p]{32})/")) {
+                                    $found += $Matches[1]
+                                }
+                            }
                         }
-                    }
-                }
-                if (($pJson.PSObject.Properties["extensions"]) -and ($pJson.extensions.PSObject.Properties["blocked_low_trust_policy_installs"])) {
-                    foreach ($prop in $pJson.extensions.blocked_low_trust_policy_installs.PSObject.Properties) {
-                        if ($prop.Name -match "^[a-p]{32}$") {
-                            $found += $prop.Name
+                        if (($pJson.extensions.PSObject.Properties["blocked_low_trust_policy_installs"]) -and ($null -ne $pJson.extensions.blocked_low_trust_policy_installs)) {
+                            $blt = $pJson.extensions.blocked_low_trust_policy_installs
+                            if (($blt -is [System.Collections.IEnumerable]) -and (-not ($blt -is [string]))) {
+                                foreach ($item in $blt) {
+                                    if (([string]$item) -match "^[a-p]{32}$") {
+                                        $found += [string]$item
+                                    }
+                                }
+                            } else {
+                                foreach ($prop in $blt.PSObject.Properties) {
+                                    if ($prop.Name -match "^[a-p]{32}$") {
+                                        $found += $prop.Name
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -93,15 +139,18 @@ function Get-DetectedNtpExtensionIds {
         $spPath = Join-Path $pDir.FullName "Secure Preferences"
         if (Test-Path $spPath) {
             try {
-                $spJson = Get-Content -Path $spPath -Raw -Encoding UTF8 | ConvertFrom-Json
-                if (($spJson.PSObject.Properties["extensions"]) -and ($spJson.extensions.PSObject.Properties["settings"])) {
-                    foreach ($prop in $spJson.extensions.settings.PSObject.Properties) {
-                        $extInfo = $prop.Value
-                        if (($extInfo -is [PSCustomObject]) -and ($extInfo.PSObject.Properties["manifest"]) -and $extInfo.manifest -and ($extInfo.manifest.PSObject.Properties["chrome_url_overrides"])) {
-                            $ov = $extInfo.manifest.chrome_url_overrides
-                            if ($ov -and ($ov.PSObject.Properties["newtab"])) {
-                                if ($prop.Name -match "^[a-p]{32}$") {
-                                    $found += $prop.Name
+                $spRaw = Get-Content -Path $spPath -Raw -Encoding UTF8
+                if ($spRaw) {
+                    $spJson = $spRaw | ConvertFrom-Json
+                    if ($spJson -and ($spJson.PSObject.Properties["extensions"]) -and ($null -ne $spJson.extensions) -and ($spJson.extensions.PSObject.Properties["settings"]) -and ($null -ne $spJson.extensions.settings)) {
+                        foreach ($prop in $spJson.extensions.settings.PSObject.Properties) {
+                            $extInfo = $prop.Value
+                            if (($extInfo -is [PSCustomObject]) -and ($extInfo.PSObject.Properties["manifest"]) -and ($null -ne $extInfo.manifest) -and ($extInfo.manifest.PSObject.Properties["chrome_url_overrides"])) {
+                                $ov = $extInfo.manifest.chrome_url_overrides
+                                if ($ov -and ($ov.PSObject.Properties["newtab"])) {
+                                    if ($prop.Name -match "^[a-p]{32}$") {
+                                        $found += $prop.Name
+                                    }
                                 }
                             }
                         }
@@ -120,7 +169,6 @@ function Get-DetectedNtpExtensionIds {
 function Show-PureEdgeStatus {
     Write-Output "================ puredge status ================"
 
-    $edgePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
     $keyPolicies = @(
         "ExperimentationAndConfigurationServiceControl",
         "UpdaterExperimentationAndConfigurationServiceControl",
@@ -134,9 +182,9 @@ function Show-PureEdgeStatus {
         "ExtensionInstallCloudPolicyChecksEnabled"
     )
     Write-Output ""
-    Write-Output "[1] Registry Policies ($edgePolicyKey):"
-    if (Test-Path $edgePolicyKey) {
-        $props = Get-ItemProperty -Path $edgePolicyKey -ErrorAction SilentlyContinue
+    Write-Output "[1] Registry Policies ($EdgePolicyKey):"
+    if (Test-Path $EdgePolicyKey) {
+        $props = Get-ItemProperty -Path $EdgePolicyKey -ErrorAction SilentlyContinue
         foreach ($kp in $keyPolicies) {
             if ($props -and ($props.PSObject.Properties[$kp])) {
                 Write-Output ("    [OK]   {0} = {1}" -f $kp, $props.$kp)
@@ -148,11 +196,11 @@ function Show-PureEdgeStatus {
         Write-Output "    [MISS] Policy key not configured."
     }
 
-    $flNormal = Test-Path "HKLM:\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist"
-    $flWow = Test-Path "HKLM:\SOFTWARE\WOW6432Node\Policies\Microsoft\Edge\ExtensionInstallForcelist"
+    $flNormal = Test-Path (Join-Path $EdgePolicyKey "ExtensionInstallForcelist")
+    $flWow = if ($EdgeWowForcelistKey) { Test-Path $EdgeWowForcelistKey } else { $false }
     Write-Output ("    Forcelist conflict check: Normal={0}, WOW6432={1}" -f $flNormal, $flWow)
 
-    $allowKey = Join-Path $edgePolicyKey "ExtensionInstallAllowlist"
+    $allowKey = Join-Path $EdgePolicyKey "ExtensionInstallAllowlist"
     if (Test-Path $allowKey) {
         $allowProps = Get-ItemProperty -Path $allowKey -ErrorAction SilentlyContinue
         $ids = @()
@@ -172,7 +220,8 @@ function Show-PureEdgeStatus {
         if (-not (Test-Path $fp)) {
             Write-Output "    [CLEAN]   $sf"
         } else {
-            $len = (Get-Item $fp -ErrorAction SilentlyContinue).Length
+            $item = Get-Item $fp -ErrorAction SilentlyContinue
+            $len = if ($item) { $item.Length } else { 0 }
             if ($len -le 128) {
                 Write-Output "    [CLEAN]   $sf (empty stub, $len B)"
             } else {
@@ -198,6 +247,7 @@ function Show-PureEdgeStatus {
     Write-Output "[3] Hosts Block:"
     if (Test-Path $HostsPath) {
         $hContent = Get-Content -Path $HostsPath -Raw -Encoding UTF8
+        if (-not $hContent) { $hContent = "" }
         foreach ($dom in @("config.edge.skype.com", "edgeassetservice.azureedge.net")) {
             $blocked = $hContent -match [regex]::Escape($dom)
             $tag = if ($blocked) { "[BLOCKED]" } else { "[OPEN]   " }
@@ -207,17 +257,21 @@ function Show-PureEdgeStatus {
 
     Write-Output ""
     Write-Output "[4] Startup Guard Daemon (\PureEdge\PureEdgeGuard):"
-    try {
-        $task = Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
-        if ($task) {
-            $tInfo = Get-ScheduledTaskInfo -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
-            Write-Output ("    [INSTALLED] State={0}, LastRun={1}, LastResult={2}" -f $task.State, $tInfo.LastRunTime, $tInfo.LastTaskResult)
-        } else {
-            Write-Output "    [NOT INSTALLED]"
+    if ($SkipScheduledTask) {
+        Write-Output "    [SKIPPED]"
+    } else {
+        try {
+            $task = Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
+            if ($task) {
+                $tInfo = Get-ScheduledTaskInfo -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
+                Write-Output ("    [INSTALLED] State={0}, LastRun={1}, LastResult={2}" -f $task.State, $tInfo.LastRunTime, $tInfo.LastTaskResult)
+            } else {
+                Write-Output "    [NOT INSTALLED]"
+            }
         }
-    }
-    catch {
-        Write-Output "    [UNKNOWN] Run as Administrator to query SYSTEM scheduled task."
+        catch {
+            Write-Output "    [UNKNOWN] Run as Administrator to query SYSTEM scheduled task."
+        }
     }
 
     if (Test-Path $LogPath) {
@@ -231,6 +285,11 @@ function Show-PureEdgeStatus {
 
 function Install-GuardTask {
     param([int]$IntervalMinutes)
+
+    if ($SkipScheduledTask) {
+        Write-Output "[INFO] Scheduled Task installation skipped by override."
+        return
+    }
 
     $shellExe = "powershell.exe"
     if (Get-Command "pwsh.exe" -ErrorAction SilentlyContinue) {
@@ -282,14 +341,15 @@ function Invoke-PureEdgeUninstall {
     Write-Output "[INFO] Uninstalling puredge..."
 
     # 1. Remove Scheduled Task
-    $task = Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
-    if ($task) {
-        Unregister-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-        Write-Output "[OK] Removed Scheduled Task: $TaskFolder$TaskName"
+    if (-not $SkipScheduledTask) {
+        $task = Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
+        if ($task) {
+            Unregister-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+            Write-Output "[OK] Removed Scheduled Task: $TaskFolder$TaskName"
+        }
     }
 
     # 2. Remove puredge Registry policies
-    $edgePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
     $policyNames = @(
         "ExperimentationAndConfigurationServiceControl",
         "UpdaterExperimentationAndConfigurationServiceControl",
@@ -315,58 +375,64 @@ function Invoke-PureEdgeUninstall {
         "TyposquattingCheckerEnabled",
         "CommandLineFlagSecurityWarningsEnabled"
     )
-    if (Test-Path $edgePolicyKey) {
+    if (Test-Path $EdgePolicyKey) {
         foreach ($pn in $policyNames) {
-            Remove-ItemProperty -Path $edgePolicyKey -Name $pn -ErrorAction SilentlyContinue
+            Remove-ItemProperty -Path $EdgePolicyKey -Name $pn -ErrorAction SilentlyContinue
         }
-        Write-Output "[OK] Removed puredge policies from $edgePolicyKey"
+        Write-Output "[OK] Removed puredge policies from $EdgePolicyKey"
     }
 
-    $edgeUpdatePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate"
-    if (Test-Path $edgeUpdatePolicyKey) {
-        Remove-ItemProperty -Path $edgeUpdatePolicyKey -Name "UpdaterExperimentationAndConfigurationServiceControl" -ErrorAction SilentlyContinue
-        Write-Output "[OK] Removed UpdaterExperimentationAndConfigurationServiceControl from $edgeUpdatePolicyKey"
+    if (Test-Path $EdgeUpdatePolicyKey) {
+        Remove-ItemProperty -Path $EdgeUpdatePolicyKey -Name "UpdaterExperimentationAndConfigurationServiceControl" -ErrorAction SilentlyContinue
+        Write-Output "[OK] Removed UpdaterExperimentationAndConfigurationServiceControl from $EdgeUpdatePolicyKey"
     }
 
     # 3. Clean hosts entries added by puredge
     if (Test-Path $HostsPath) {
-        $lines = Get-Content -Path $HostsPath -Encoding UTF8
+        $lines = @(Get-Content -Path $HostsPath -Encoding UTF8)
         $filtered = @()
         $inBlock = $false
         foreach ($line in $lines) {
-            if ($line.Trim() -eq $HostsMarkerStart) { $inBlock = $true; continue }
-            if ($line.Trim() -eq $HostsMarkerEnd) { $inBlock = $false; continue }
+            if ($null -eq $line) { continue }
+            $trimmedLine = $line.Trim()
+            if ($trimmedLine -eq $HostsMarkerStart) { $inBlock = $true; continue }
+            if ($trimmedLine -eq $HostsMarkerEnd) { $inBlock = $false; continue }
             if ($inBlock) { continue }
-            if (($line.Trim() -eq "0.0.0.0 config.edge.skype.com") -or ($line.Trim() -eq "0.0.0.0 edgeassetservice.azureedge.net") -or ($line.Trim() -eq "# Edge Cloud Config Block")) {
+            if (($trimmedLine -eq "0.0.0.0 config.edge.skype.com") -or ($trimmedLine -eq "0.0.0.0 edgeassetservice.azureedge.net") -or ($trimmedLine -eq "# Edge Cloud Config Block")) {
                 continue
             }
             $filtered += $line
         }
         [System.IO.File]::WriteAllLines($HostsPath, [string[]]$filtered, (New-Object System.Text.UTF8Encoding($false)))
-        & ipconfig.exe /flushdns 2>$null | Out-Null
-        Write-Output "[OK] Removed puredge entries from hosts and flushed DNS."
+        if (-not $SkipFlushDns) {
+            & ipconfig.exe /flushdns 2>$null | Out-Null
+        }
+        Write-Output "[OK] Removed puredge entries from hosts."
     }
 
     # 4. Strip --disable-features from Edge shortcuts
-    $shortcutDirs = @(
-        "C:\Users\Public\Desktop",
-        "C:\ProgramData\Microsoft\Windows\Start Menu"
-    )
-    $userDirs = Get-ChildItem -Path "C:\Users" -Directory -ErrorAction SilentlyContinue
-    foreach ($uDir in $userDirs) {
-        $shortcutDirs += (Join-Path $uDir.FullName "Desktop")
-        $shortcutDirs += (Join-Path $uDir.FullName "AppData\Roaming\Microsoft\Windows\Start Menu")
-        $shortcutDirs += (Join-Path $uDir.FullName "AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")
+    $shortcutDirs = @()
+    if ($SystemShortcutRoots -and ($SystemShortcutRoots.Count -gt 0)) {
+        $shortcutDirs += $SystemShortcutRoots
+    }
+    if ($UsersRoot -and (Test-Path $UsersRoot)) {
+        $userDirs = @(Get-ChildItem -Path $UsersRoot -Directory -ErrorAction SilentlyContinue)
+        foreach ($uDir in $userDirs) {
+            $shortcutDirs += (Join-Path $uDir.FullName "Desktop")
+            $shortcutDirs += (Join-Path $uDir.FullName "AppData\Roaming\Microsoft\Windows\Start Menu")
+            $shortcutDirs += (Join-Path $uDir.FullName "AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")
+        }
     }
     $wsh = New-Object -ComObject WScript.Shell
     foreach ($dir in $shortcutDirs) {
-        if (-not (Test-Path $dir)) { continue }
-        $lnks = Get-ChildItem -Path $dir -Recurse -Filter "*.lnk" -ErrorAction SilentlyContinue
+        if ((-not $dir) -or (-not (Test-Path $dir))) { continue }
+        $lnks = @(Get-ChildItem -Path $dir -Recurse -Filter "*.lnk" -ErrorAction SilentlyContinue)
         foreach ($lnk in $lnks) {
             try {
                 $sc = $wsh.CreateShortcut($lnk.FullName)
                 if ($sc.TargetPath -and ($sc.TargetPath -like "*\msedge.exe") -and $sc.Arguments -and ($sc.Arguments -like "*msPreventTabUpdateNTPHijack*")) {
-                    $sc.Arguments = ($sc.Arguments -replace "--disable-features=\S+", "").Trim()
+                    $restoredArgs = ($sc.Arguments -replace "--disable-features=\S+", "")
+                    $sc.Arguments = ($restoredArgs -replace "\s{2,}", " ").Trim()
                     $sc.Save()
                     Write-Output "[OK] Restored shortcut: $($lnk.FullName)"
                 }
@@ -421,9 +487,19 @@ $BackupDir = Join-Path $InstallRoot ("backups\" + (Get-Date -Format "yyyyMMdd_HH
 New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
 Write-Output "[INFO] Backup directory: $BackupDir"
 
-& reg.exe export "HKLM\SOFTWARE\Policies\Microsoft\Edge" (Join-Path $BackupDir "HKLM_Policies_Edge.reg") /y 2>$null | Out-Null
-& reg.exe export "HKLM\SOFTWARE\WOW6432Node\Policies\Microsoft\Edge" (Join-Path $BackupDir "HKLM_WOW6432_Policies_Edge.reg") /y 2>$null | Out-Null
-& reg.exe export "HKLM\SOFTWARE\Policies\Microsoft\EdgeUpdate" (Join-Path $BackupDir "HKLM_Policies_EdgeUpdate.reg") /y 2>$null | Out-Null
+$regEdgePath = ConvertTo-RegExePath -PsRegPath $EdgePolicyKey
+$regWowParent = if ($EdgeWowForcelistKey) { ConvertTo-RegExePath -PsRegPath (Split-Path -Parent $EdgeWowForcelistKey) } else { "" }
+$regEdgeUpdatePath = ConvertTo-RegExePath -PsRegPath $EdgeUpdatePolicyKey
+
+if ($regEdgePath) {
+    & reg.exe export $regEdgePath (Join-Path $BackupDir "HKLM_Policies_Edge.reg") /y 2>$null | Out-Null
+}
+if ($regWowParent) {
+    & reg.exe export $regWowParent (Join-Path $BackupDir "HKLM_WOW6432_Policies_Edge.reg") /y 2>$null | Out-Null
+}
+if ($regEdgeUpdatePath) {
+    & reg.exe export $regEdgeUpdatePath (Join-Path $BackupDir "HKLM_Policies_EdgeUpdate.reg") /y 2>$null | Out-Null
+}
 if (Test-Path $HostsPath) {
     Copy-Item -Path $HostsPath -Destination (Join-Path $BackupDir "hosts.bak") -Force
 }
@@ -447,9 +523,13 @@ if ($AllAllowIds.Count -gt 0) {
 
 # 3. Interactive choices (if not specified via flags)
 $ShouldCloseEdge = [bool]$CloseEdge
-$edgeProcs = Get-Process -Name "msedge" -ErrorAction SilentlyContinue
-if ($edgeProcs -and (-not $ShouldCloseEdge) -and (-not $NonInteractive)) {
-    $ans = Read-Host "Microsoft Edge is running ($($edgeProcs.Count) processes). Close Edge now for full cache/Preferences cleanup? [Y/n]"
+$edgeProcs = @()
+if ($ForceEdgeRunningState -eq "Auto") {
+    $edgeProcs = @(Get-Process -Name "msedge" -ErrorAction SilentlyContinue)
+}
+if (($edgeProcs.Count -gt 0) -and (-not $ShouldCloseEdge) -and (-not $NonInteractive)) {
+    $procCount = $edgeProcs.Count
+    $ans = Read-Host "Microsoft Edge is running ($procCount processes). Close Edge now for full cache/Preferences cleanup? [Y/n]"
     if ((-not $ans) -or ($ans -match "^[Yy]")) {
         $ShouldCloseEdge = $true
     }
@@ -467,14 +547,14 @@ if ($InstallGuard) {
     }
 }
 
-if ($ShouldCloseEdge -and $edgeProcs) {
+if ($ShouldCloseEdge -and ($edgeProcs.Count -gt 0) -and ($ForceEdgeRunningState -eq "Auto")) {
     Write-Output "[INFO] Closing running msedge processes..."
     Stop-Process -Name "msedge" -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
     Write-Output "[OK] Edge closed."
 }
 
-# 4. Stage scripts & write persistent config under C:\ProgramData\PureEdge
+# 4. Stage scripts & write persistent config under InstallRoot
 if (-not (Test-Path $InstallRoot)) {
     New-Item -ItemType Directory -Path $InstallRoot -Force | Out-Null
 }
@@ -497,6 +577,20 @@ $ConfigObj = [ordered]@{
     GuardIntervalMinutes = $GuardIntervalMinutes
     LogPath              = $LogPath
 }
+
+# Include optional path/state overrides only when customized (preserves exact production config schema)
+if ($EdgePolicyKey -ne $DefaultEdgePolicyKey) { $ConfigObj["EdgePolicyKey"] = $EdgePolicyKey }
+if ($EdgeWowForcelistKey -ne $DefaultEdgeWowForcelistKey) { $ConfigObj["EdgeWowForcelistKey"] = $EdgeWowForcelistKey }
+if ($EdgeUpdatePolicyKey -ne $DefaultEdgeUpdatePolicyKey) { $ConfigObj["EdgeUpdatePolicyKey"] = $EdgeUpdatePolicyKey }
+if ($EdgeUpdateStateKey -ne $DefaultEdgeUpdateStateKey) { $ConfigObj["EdgeUpdateStateKey"] = $EdgeUpdateStateKey }
+if ($HostsPath -ne $DefaultHostsPath) { $ConfigObj["HostsPath"] = $HostsPath }
+if ($UsersRoot -ne $DefaultUsersRoot) { $ConfigObj["UsersRoot"] = $UsersRoot }
+$defaultShortcutSig = ($DefaultSystemShortcutRoots -join "|")
+$currentShortcutSig = (@($SystemShortcutRoots) -join "|")
+if ($currentShortcutSig -ne $defaultShortcutSig) { $ConfigObj["SystemShortcutRoots"] = @($SystemShortcutRoots) }
+if ($SkipFlushDns) { $ConfigObj["SkipFlushDns"] = $true }
+if ($ForceEdgeRunningState -ne "Auto") { $ConfigObj["ForceEdgeRunningState"] = $ForceEdgeRunningState }
+
 $ConfigJson = $ConfigObj | ConvertTo-Json -Depth 10
 [System.IO.File]::WriteAllText($ConfigPath, $ConfigJson, (New-Object System.Text.UTF8Encoding($false)))
 Write-Output "[OK] Saved configuration: $ConfigPath"
@@ -510,10 +604,14 @@ Write-Output "[OK] Enforcement pass complete."
 if ($ShouldInstallGuard) {
     Install-GuardTask -IntervalMinutes $GuardIntervalMinutes
 } else {
-    $existingTask = Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
-    if ($existingTask) {
-        Unregister-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-        Write-Output "[INFO] Guard Daemon skipped (removed previous task)."
+    if (-not $SkipScheduledTask) {
+        $existingTask = Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
+        if ($existingTask) {
+            Unregister-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+            Write-Output "[INFO] Guard Daemon skipped (removed previous task)."
+        } else {
+            Write-Output "[INFO] Guard Daemon skipped as requested."
+        }
     } else {
         Write-Output "[INFO] Guard Daemon skipped as requested."
     }

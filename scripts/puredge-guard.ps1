@@ -6,7 +6,8 @@ param(
     [switch]$Once,
     [switch]$Watch,
     [int]$IntervalSeconds = 300,
-    [string]$ConfigPath = "C:\ProgramData\PureEdge\config.json"
+    [string]$ConfigPath = "C:\ProgramData\PureEdge\config.json",
+    [switch]$PassThru
 )
 
 Set-StrictMode -Version Latest
@@ -14,7 +15,17 @@ $ErrorActionPreference = "Continue"
 
 $InstallRoot = "C:\ProgramData\PureEdge"
 $DefaultLogPath = Join-Path $InstallRoot "guard.log"
-$HostsPath = "C:\Windows\System32\drivers\etc\hosts"
+$DefaultHostsPath = "C:\Windows\System32\drivers\etc\hosts"
+$DefaultEdgePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
+$DefaultEdgeWowForcelistKey = "HKLM:\SOFTWARE\WOW6432Node\Policies\Microsoft\Edge\ExtensionInstallForcelist"
+$DefaultEdgeUpdatePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate"
+$DefaultEdgeUpdateStateKey = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate"
+$DefaultUsersRoot = "C:\Users"
+$DefaultSystemShortcutRoots = @(
+    "C:\Users\Public\Desktop",
+    "C:\ProgramData\Microsoft\Windows\Start Menu"
+)
+
 $HostsMarkerStart = "# >>> puredge cloud-config block >>>"
 $HostsMarkerEnd = "# <<< puredge cloud-config block <<<"
 
@@ -33,9 +44,12 @@ function Write-GuardLog {
         if ($parentDir -and (-not (Test-Path $parentDir))) {
             New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
         }
-        if ((Test-Path $LogFile) -and ((Get-Item $LogFile).Length -gt 524288)) {
-            $oldLog = "$LogFile.old"
-            Move-Item -Path $LogFile -Destination $oldLog -Force -ErrorAction SilentlyContinue
+        if (Test-Path $LogFile) {
+            $logItem = Get-Item -Path $LogFile -ErrorAction SilentlyContinue
+            if ($logItem -and ($logItem.Length -gt 524288)) {
+                $oldLog = "$LogFile.old"
+                Move-Item -Path $LogFile -Destination $oldLog -Force -ErrorAction SilentlyContinue
+            }
         }
         Add-Content -Path $LogFile -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
     }
@@ -47,36 +61,94 @@ function Write-GuardLog {
 function Load-GuardConfig {
     param([string]$Path)
     $defaults = @{
-        AllowlistIds         = @()
-        ComponentUpdatesMode = 2
-        SkipHosts            = $false
-        SkipShortcuts        = $false
-        LogPath              = $DefaultLogPath
+        AllowlistIds          = @()
+        ComponentUpdatesMode  = 2
+        SkipHosts             = $false
+        SkipShortcuts         = $false
+        LogPath               = $DefaultLogPath
+        EdgePolicyKey         = $DefaultEdgePolicyKey
+        EdgeWowForcelistKey   = $DefaultEdgeWowForcelistKey
+        EdgeUpdatePolicyKey   = $DefaultEdgeUpdatePolicyKey
+        EdgeUpdateStateKey    = $DefaultEdgeUpdateStateKey
+        HostsPath             = $DefaultHostsPath
+        UsersRoot             = $DefaultUsersRoot
+        SystemShortcutRoots   = $DefaultSystemShortcutRoots
+        SkipFlushDns          = $false
+        ForceEdgeRunningState = "Auto"
     }
     if (-not (Test-Path $Path)) {
         return $defaults
     }
-    try {
-        $raw = Get-Content -Path $Path -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($raw.PSObject.Properties["AllowlistIds"] -and $raw.AllowlistIds) {
-            $defaults.AllowlistIds = @($raw.AllowlistIds)
+
+    $raw = $null
+    $parsed = $false
+    for ($attempt = 0; $attempt -lt 2; $attempt++) {
+        try {
+            $rawText = Get-Content -Path $Path -Raw -Encoding UTF8 -ErrorAction Stop
+            if ($rawText) {
+                $raw = $rawText | ConvertFrom-Json
+                $parsed = $true
+                break
+            }
         }
-        if ($raw.PSObject.Properties["ComponentUpdatesMode"]) {
-            $defaults.ComponentUpdatesMode = [int]$raw.ComponentUpdatesMode
-        }
-        if ($raw.PSObject.Properties["SkipHosts"]) {
-            $defaults.SkipHosts = [bool]$raw.SkipHosts
-        }
-        if ($raw.PSObject.Properties["SkipShortcuts"]) {
-            $defaults.SkipShortcuts = [bool]$raw.SkipShortcuts
-        }
-        if ($raw.PSObject.Properties["LogPath"] -and $raw.LogPath) {
-            $defaults.LogPath = [string]$raw.LogPath
+        catch {
+            if ($attempt -eq 0) {
+                Start-Sleep -Milliseconds 50
+            }
         }
     }
-    catch {
+
+    if ((-not $parsed) -or (-not $raw)) {
         Write-GuardLog -Message "[WARN] Failed to parse config at $Path; using defaults." -LogFile $DefaultLogPath
+        return $defaults
     }
+
+    if (($raw.PSObject.Properties["AllowlistIds"]) -and ($null -ne $raw.AllowlistIds)) {
+        $defaults.AllowlistIds = @($raw.AllowlistIds)
+    }
+    if (($raw.PSObject.Properties["ComponentUpdatesMode"]) -and ($null -ne $raw.ComponentUpdatesMode)) {
+        $defaults.ComponentUpdatesMode = [int]$raw.ComponentUpdatesMode
+    }
+    if ($raw.PSObject.Properties["SkipHosts"]) {
+        $defaults.SkipHosts = [bool]$raw.SkipHosts
+    }
+    if ($raw.PSObject.Properties["SkipShortcuts"]) {
+        $defaults.SkipShortcuts = [bool]$raw.SkipShortcuts
+    }
+    if (($raw.PSObject.Properties["LogPath"]) -and $raw.LogPath) {
+        $defaults.LogPath = [string]$raw.LogPath
+    }
+    if (($raw.PSObject.Properties["EdgePolicyKey"]) -and $raw.EdgePolicyKey) {
+        $defaults.EdgePolicyKey = [string]$raw.EdgePolicyKey
+    }
+    if (($raw.PSObject.Properties["EdgeWowForcelistKey"]) -and $raw.EdgeWowForcelistKey) {
+        $defaults.EdgeWowForcelistKey = [string]$raw.EdgeWowForcelistKey
+    }
+    if (($raw.PSObject.Properties["EdgeUpdatePolicyKey"]) -and $raw.EdgeUpdatePolicyKey) {
+        $defaults.EdgeUpdatePolicyKey = [string]$raw.EdgeUpdatePolicyKey
+    }
+    if (($raw.PSObject.Properties["EdgeUpdateStateKey"]) -and $raw.EdgeUpdateStateKey) {
+        $defaults.EdgeUpdateStateKey = [string]$raw.EdgeUpdateStateKey
+    }
+    if (($raw.PSObject.Properties["HostsPath"]) -and $raw.HostsPath) {
+        $defaults.HostsPath = [string]$raw.HostsPath
+    }
+    if (($raw.PSObject.Properties["UsersRoot"]) -and $raw.UsersRoot) {
+        $defaults.UsersRoot = [string]$raw.UsersRoot
+    }
+    if (($raw.PSObject.Properties["SystemShortcutRoots"]) -and ($null -ne $raw.SystemShortcutRoots)) {
+        $defaults.SystemShortcutRoots = @($raw.SystemShortcutRoots)
+    }
+    if ($raw.PSObject.Properties["SkipFlushDns"]) {
+        $defaults.SkipFlushDns = [bool]$raw.SkipFlushDns
+    }
+    if (($raw.PSObject.Properties["ForceEdgeRunningState"]) -and $raw.ForceEdgeRunningState) {
+        $stateVal = [string]$raw.ForceEdgeRunningState
+        if ($stateVal -in @("Auto", "Running", "Stopped")) {
+            $defaults.ForceEdgeRunningState = $stateVal
+        }
+    }
+
     return $defaults
 }
 
@@ -84,10 +156,20 @@ function Invoke-GuardPass {
     param([hashtable]$Config)
 
     $logFile = $Config.LogPath
+    $edgePolicyKey = $Config.EdgePolicyKey
+    $edgeWowForcelistKey = $Config.EdgeWowForcelistKey
+    $edgeUpdatePolicyKey = $Config.EdgeUpdatePolicyKey
+    $edgeUpdateStateKey = $Config.EdgeUpdateStateKey
+    $hostsFilePath = $Config.HostsPath
+    $usersRoot = $Config.UsersRoot
+    $systemShortcutRoots = @($Config.SystemShortcutRoots)
+    $skipFlushDns = [bool]$Config.SkipFlushDns
+    $forceEdgeState = [string]$Config.ForceEdgeRunningState
+
     $driftCount = 0
 
     # -----------------------------------------------------------------------
-    # 1. Enforce HKLM Edge & EdgeUpdate policies
+    # 1. Enforce Edge & EdgeUpdate registry policies
     # -----------------------------------------------------------------------
     $compMode = [int]$Config.ComponentUpdatesMode
     $compEnabled = if ($compMode -eq 2) { 0 } else { 1 }
@@ -118,7 +200,6 @@ function Invoke-GuardPass {
         "CommandLineFlagSecurityWarningsEnabled"               = 0
     }
 
-    $edgePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
     if (-not (Test-Path $edgePolicyKey)) {
         New-Item -Path $edgePolicyKey -Force | Out-Null
         $driftCount++
@@ -130,8 +211,13 @@ function Invoke-GuardPass {
         $targetVal = $expectedPolicies[$name]
         $needsSet = $true
         if ($currentProps -and ($currentProps.PSObject.Properties[$name])) {
-            if ([int]$currentProps.$name -eq [int]$targetVal) {
-                $needsSet = $false
+            try {
+                if ([int]$currentProps.$name -eq [int]$targetVal) {
+                    $needsSet = $false
+                }
+            }
+            catch {
+                $needsSet = $true
             }
         }
         if ($needsSet) {
@@ -142,19 +228,28 @@ function Invoke-GuardPass {
     }
 
     # Enforce EdgeUpdate ECS policy
-    $edgeUpdatePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate"
     if (-not (Test-Path $edgeUpdatePolicyKey)) {
         New-Item -Path $edgeUpdatePolicyKey -Force | Out-Null
     }
     $euProps = Get-ItemProperty -Path $edgeUpdatePolicyKey -ErrorAction SilentlyContinue
-    if ((-not $euProps) -or (-not $euProps.PSObject.Properties["UpdaterExperimentationAndConfigurationServiceControl"]) -or ([int]$euProps.UpdaterExperimentationAndConfigurationServiceControl -ne 0)) {
+    $euNeedsSet = $true
+    if ($euProps -and ($euProps.PSObject.Properties["UpdaterExperimentationAndConfigurationServiceControl"])) {
+        try {
+            if ([int]$euProps.UpdaterExperimentationAndConfigurationServiceControl -eq 0) {
+                $euNeedsSet = $false
+            }
+        }
+        catch {
+            $euNeedsSet = $true
+        }
+    }
+    if ($euNeedsSet) {
         New-ItemProperty -Path $edgeUpdatePolicyKey -Name "UpdaterExperimentationAndConfigurationServiceControl" -Value 0 -PropertyType DWord -Force | Out-Null
         $driftCount++
         Write-GuardLog -Message "[DRIFT] Restored EdgeUpdate ECS policy=0" -LogFile $logFile
     }
 
     # Clear cached ECS state in EdgeUpdate if regenerated
-    $edgeUpdateStateKey = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate"
     if (Test-Path $edgeUpdateStateKey) {
         $stateProps = Get-ItemProperty -Path $edgeUpdateStateKey -ErrorAction SilentlyContinue
         foreach ($prop in @("LastECSETag", "ECSExpiryConfig", "ECSExpiryTime")) {
@@ -174,18 +269,26 @@ function Invoke-GuardPass {
             New-Item -Path $allowKey -Force | Out-Null
         }
         $existingAllow = @()
+        $existingNames = @()
         $allowProps = Get-ItemProperty -Path $allowKey -ErrorAction SilentlyContinue
         if ($allowProps) {
             foreach ($p in $allowProps.PSObject.Properties) {
                 if ($p.Name -notlike "PS*") {
+                    $existingNames += [string]$p.Name
                     $existingAllow += [string]$p.Value
                 }
             }
         }
-        $nextIdx = $existingAllow.Count + 1
+        $nextIdx = 1
         foreach ($extId in $allowIds) {
             if ($existingAllow -notcontains $extId) {
-                New-ItemProperty -Path $allowKey -Name $nextIdx.ToString() -Value $extId -PropertyType String -Force | Out-Null
+                while ($existingNames -contains $nextIdx.ToString()) {
+                    $nextIdx++
+                }
+                $slotName = $nextIdx.ToString()
+                New-ItemProperty -Path $allowKey -Name $slotName -Value $extId -PropertyType String -Force | Out-Null
+                $existingNames += $slotName
+                $existingAllow += $extId
                 $nextIdx++
                 $driftCount++
                 Write-GuardLog -Message "[DRIFT] Restored ExtensionInstallAllowlist entry: $extId" -LogFile $logFile
@@ -194,33 +297,35 @@ function Invoke-GuardPass {
 
         # Scrub allowlisted NTP IDs from ExtensionInstallForcelist to prevent LowTrustPolicyInstallBlockManager triggers
         $forcelistKeys = @(
-            "HKLM:\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist",
-            "HKLM:\SOFTWARE\WOW6432Node\Policies\Microsoft\Edge\ExtensionInstallForcelist"
+            (Join-Path $edgePolicyKey "ExtensionInstallForcelist"),
+            $edgeWowForcelistKey
         )
         foreach ($flKey in $forcelistKeys) {
-            if (-not (Test-Path $flKey)) { continue }
+            if ((-not $flKey) -or (-not (Test-Path $flKey))) { continue }
             $flProps = Get-ItemProperty -Path $flKey -ErrorAction SilentlyContinue
             if (-not $flProps) { continue }
             $remaining = 0
+            $removedAny = $false
             foreach ($p in $flProps.PSObject.Properties) {
                 if ($p.Name -like "PS*") { continue }
-                $valStr = [string]$p.Value
+                $valStr = ([string]$p.Value).Trim()
                 $matched = $false
                 foreach ($extId in $allowIds) {
-                    if ($valStr -like "$extId*") {
+                    if (($valStr -eq $extId) -or ($valStr -like "$extId;*")) {
                         $matched = $true
                         break
                     }
                 }
                 if ($matched) {
                     Remove-ItemProperty -Path $flKey -Name $p.Name -ErrorAction SilentlyContinue
+                    $removedAny = $true
                     $driftCount++
                     Write-GuardLog -Message "[DRIFT] Removed conflicting ExtensionInstallForcelist value $($p.Name) ($valStr) from $flKey" -LogFile $logFile
                 } else {
                     $remaining++
                 }
             }
-            if ($remaining -eq 0) {
+            if ($removedAny -and ($remaining -eq 0)) {
                 Remove-Item -Path $flKey -Recurse -Force -ErrorAction SilentlyContinue
             }
         }
@@ -229,8 +334,20 @@ function Invoke-GuardPass {
     # -----------------------------------------------------------------------
     # 2. Purge regenerated local cloud-config caches across all user profiles
     # -----------------------------------------------------------------------
-    $edgeRunning = [bool](Get-Process -Name "msedge" -ErrorAction SilentlyContinue)
-    $userDirs = Get-ChildItem -Path "C:\Users" -Directory -ErrorAction SilentlyContinue
+    $edgeRunning = $false
+    if ($forceEdgeState -eq "Running") {
+        $edgeRunning = $true
+    } elseif ($forceEdgeState -eq "Stopped") {
+        $edgeRunning = $false
+    } else {
+        $edgeRunning = [bool](Get-Process -Name "msedge" -ErrorAction SilentlyContinue)
+    }
+
+    $userDirs = @()
+    if ($usersRoot -and (Test-Path $usersRoot)) {
+        $userDirs = @(Get-ChildItem -Path $usersRoot -Directory -ErrorAction SilentlyContinue)
+    }
+
     $seedFiles = @("VariationsSeedV2", "VariationsRuntimeSeedV2", "VariationsSafeSeedV2")
     $cloudDirs = @(
         "EADPData Component",
@@ -247,24 +364,42 @@ function Invoke-GuardPass {
 
         foreach ($sf in $seedFiles) {
             $fp = Join-Path $ud $sf
-            if ((Test-Path $fp) -and ((Get-Item $fp -ErrorAction SilentlyContinue).Length -gt 128)) {
-                Remove-Item -Path $fp -Force -ErrorAction SilentlyContinue
-                if (-not (Test-Path $fp)) {
-                    $driftCount++
-                    Write-GuardLog -Message "[DRIFT] Purged non-empty cloud seed: $fp" -LogFile $logFile
+            if (Test-Path -Path $fp -PathType Leaf) {
+                $fItem = Get-Item -Path $fp -ErrorAction SilentlyContinue
+                if ($fItem -and ($fItem.Length -gt 128)) {
+                    try {
+                        Remove-Item -Path $fp -Force -ErrorAction Stop
+                    }
+                    catch {
+                        Write-GuardLog -Message "[WARN] Could not purge locked cloud seed (will retry): $fp" -LogFile $logFile
+                    }
+                    if (-not (Test-Path -Path $fp)) {
+                        $driftCount++
+                        Write-GuardLog -Message "[DRIFT] Purged non-empty cloud seed: $fp" -LogFile $logFile
+                    }
                 }
             }
         }
 
         foreach ($cd in $cloudDirs) {
             $dp = Join-Path $ud $cd
-            if (Test-Path $dp) {
+            if (Test-Path -Path $dp -PathType Container) {
                 $payloadFiles = @(Get-ChildItem -Path $dp -File -Recurse -ErrorAction SilentlyContinue)
                 if ($payloadFiles.Count -gt 0) {
                     Remove-Item -Path $dp -Recurse -Force -ErrorAction SilentlyContinue
-                    if (-not (Test-Path $dp)) {
+                    $remainingFiles = @()
+                    if (Test-Path -Path $dp) {
+                        $remainingFiles = @(Get-ChildItem -Path $dp -File -Recurse -ErrorAction SilentlyContinue)
+                    }
+                    if (-not (Test-Path -Path $dp)) {
                         $driftCount++
                         Write-GuardLog -Message "[DRIFT] Purged populated cloud component ($($payloadFiles.Count) files): $dp" -LogFile $logFile
+                    } elseif ($remainingFiles.Count -lt $payloadFiles.Count) {
+                        $purgedCount = $payloadFiles.Count - $remainingFiles.Count
+                        $driftCount++
+                        Write-GuardLog -Message "[DRIFT] Partially purged cloud component ($purgedCount/$($payloadFiles.Count) files; $($remainingFiles.Count) locked): $dp" -LogFile $logFile
+                    } else {
+                        Write-GuardLog -Message "[WARN] Cloud component locked (will retry): $dp" -LogFile $logFile
                     }
                 }
             }
@@ -272,14 +407,17 @@ function Invoke-GuardPass {
 
         # Clean non-MAC-protected keys from Preferences ONLY when Edge is not running
         if (-not $edgeRunning) {
-            $profileDirs = Get-ChildItem -Path $ud -Directory -ErrorAction SilentlyContinue | Where-Object {
+            $profileDirs = @(Get-ChildItem -Path $ud -Directory -ErrorAction SilentlyContinue | Where-Object {
                 ($_.Name -eq "Default") -or ($_.Name -like "Profile *")
-            }
+            })
             foreach ($pDir in $profileDirs) {
                 $prefsPath = Join-Path $pDir.FullName "Preferences"
                 if (-not (Test-Path $prefsPath)) { continue }
                 try {
-                    $prefsObj = Get-Content -Path $prefsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                    $prefsRaw = Get-Content -Path $prefsPath -Raw -Encoding UTF8
+                    if (-not $prefsRaw) { continue }
+                    $prefsObj = $prefsRaw | ConvertFrom-Json
+                    if (-not $prefsObj) { continue }
                     $modified = $false
                     if ($prefsObj.PSObject.Properties["entsec_defaults_protection"]) {
                         $prefsObj.PSObject.Properties.Remove("entsec_defaults_protection")
@@ -289,7 +427,7 @@ function Invoke-GuardPass {
                         $prefsObj.PSObject.Properties.Remove("edge_ux_config")
                         $modified = $true
                     }
-                    if (($prefsObj.PSObject.Properties["extensions"]) -and ($prefsObj.extensions.PSObject.Properties["blocked_low_trust_policy_installs"])) {
+                    if (($prefsObj.PSObject.Properties["extensions"]) -and ($null -ne $prefsObj.extensions) -and ($prefsObj.extensions.PSObject.Properties["blocked_low_trust_policy_installs"])) {
                         $prefsObj.extensions.PSObject.Properties.Remove("blocked_low_trust_policy_installs")
                         $modified = $true
                     }
@@ -316,8 +454,11 @@ function Invoke-GuardPass {
             "0.0.0.0 edgeassetservice.azureedge.net"
         )
         $hostsText = ""
-        if (Test-Path $HostsPath) {
-            $hostsText = Get-Content -Path $HostsPath -Raw -Encoding UTF8
+        if (Test-Path $hostsFilePath) {
+            $rawHosts = Get-Content -Path $hostsFilePath -Raw -Encoding UTF8
+            if ($rawHosts) {
+                $hostsText = $rawHosts
+            }
         }
         $missingHosts = @()
         foreach ($h in $requiredHosts) {
@@ -326,11 +467,67 @@ function Invoke-GuardPass {
             }
         }
         if ($missingHosts.Count -gt 0) {
-            $block = "`r`n$HostsMarkerStart`r`n" + ($missingHosts -join "`r`n") + "`r`n$HostsMarkerEnd`r`n"
-            Add-Content -Path $HostsPath -Value $block -Encoding UTF8 -ErrorAction SilentlyContinue
-            & ipconfig.exe /flushdns 2>$null | Out-Null
-            $driftCount++
-            Write-GuardLog -Message ("[DRIFT] Restored hosts entries: " + ($missingHosts -join ", ")) -LogFile $logFile
+            try {
+                $hostsParent = Split-Path -Parent $hostsFilePath
+                if ($hostsParent -and (-not (Test-Path $hostsParent))) {
+                    New-Item -ItemType Directory -Path $hostsParent -Force | Out-Null
+                }
+
+                # Strip any partial existing puredge marker block before writing a clean unified block
+                $existingLines = @()
+                if ($hostsText) {
+                    $existingLines = @($hostsText -split "\r?\n")
+                    # Remove trailing empty element produced by trailing newline
+                    if (($existingLines.Count -gt 0) -and ($existingLines[$existingLines.Count - 1] -eq "")) {
+                        if ($existingLines.Count -eq 1) {
+                            $existingLines = @()
+                        } else {
+                            $existingLines = @($existingLines[0..($existingLines.Count - 2)])
+                        }
+                    }
+                }
+
+                $keptLines = @()
+                $inBlock = $false
+                foreach ($line in $existingLines) {
+                    $trimmedLine = $line.Trim()
+                    if ($trimmedLine -eq $HostsMarkerStart) { $inBlock = $true; continue }
+                    if ($trimmedLine -eq $HostsMarkerEnd) { $inBlock = $false; continue }
+                    if ($inBlock) { continue }
+                    $keptLines += $line
+                }
+
+                $keptText = ($keptLines -join "`r`n")
+                $entriesToAdd = @()
+                foreach ($h in $requiredHosts) {
+                    if ($keptText -notmatch ("(?m)^\s*" + [regex]::Escape($h) + "\s*$")) {
+                        $entriesToAdd += $h
+                    }
+                }
+
+                $outLines = @()
+                if ($keptLines.Count -gt 0) {
+                    $outLines += $keptLines
+                    if ($outLines[$outLines.Count - 1].Trim() -ne "") {
+                        $outLines += ""
+                    }
+                }
+                if ($entriesToAdd.Count -gt 0) {
+                    $outLines += $HostsMarkerStart
+                    $outLines += $entriesToAdd
+                    $outLines += $HostsMarkerEnd
+                }
+
+                [System.IO.File]::WriteAllLines($hostsFilePath, [string[]]$outLines, (New-Object System.Text.UTF8Encoding($false)))
+                if (-not $skipFlushDns) {
+                    & ipconfig.exe /flushdns 2>$null | Out-Null
+                }
+                $driftCount++
+                Write-GuardLog -Message ("[DRIFT] Restored hosts entries: " + ($missingHosts -join ", ")) -LogFile $logFile
+            }
+            catch {
+                Write-GuardLog -Message "[WARN] Failed updating hosts file at $hostsFilePath : $_" -LogFile $logFile
+            }
         }
     }
 
@@ -338,10 +535,10 @@ function Invoke-GuardPass {
     # 4. Enforce Edge shortcuts (Edge updates frequently overwrite .lnk files)
     # -----------------------------------------------------------------------
     if (-not $Config.SkipShortcuts) {
-        $shortcutDirs = @(
-            "C:\Users\Public\Desktop",
-            "C:\ProgramData\Microsoft\Windows\Start Menu"
-        )
+        $shortcutDirs = @()
+        if ($systemShortcutRoots -and ($systemShortcutRoots.Count -gt 0)) {
+            $shortcutDirs += $systemShortcutRoots
+        }
         foreach ($uDir in $userDirs) {
             $shortcutDirs += (Join-Path $uDir.FullName "Desktop")
             $shortcutDirs += (Join-Path $uDir.FullName "AppData\Roaming\Microsoft\Windows\Start Menu")
@@ -351,8 +548,8 @@ function Invoke-GuardPass {
         try {
             $wsh = New-Object -ComObject WScript.Shell
             foreach ($dir in $shortcutDirs) {
-                if (-not (Test-Path $dir)) { continue }
-                $lnks = Get-ChildItem -Path $dir -Recurse -Filter "*.lnk" -ErrorAction SilentlyContinue
+                if ((-not $dir) -or (-not (Test-Path $dir))) { continue }
+                $lnks = @(Get-ChildItem -Path $dir -Recurse -Filter "*.lnk" -ErrorAction SilentlyContinue)
                 foreach ($lnk in $lnks) {
                     try {
                         $sc = $wsh.CreateShortcut($lnk.FullName)
@@ -364,12 +561,26 @@ function Invoke-GuardPass {
                             $cleanArgs = ""
                             if ($curArgs) {
                                 $cleanArgs = ($curArgs -replace "--source-shortcut-location=\S+", "").Trim()
+                                $cleanArgs = ($cleanArgs -replace "\s{2,}", " ").Trim()
                             }
+
+                            $newArgs = $FlagArg
                             if ($cleanArgs) {
-                                $sc.Arguments = "$cleanArgs $FlagArg"
-                            } else {
-                                $sc.Arguments = $FlagArg
+                                $candidate = "$cleanArgs $FlagArg"
+                                if ($candidate.Length -lt 260) {
+                                    $newArgs = $candidate
+                                } else {
+                                    # Preserve profile-directory if present and fits within 259-char WScript.Shell limit
+                                    if ($cleanArgs -match '(--profile-directory=(?:"[^"]+"|\S+))') {
+                                        $profCandidate = ($Matches[1] + " " + $FlagArg)
+                                        if ($profCandidate.Length -lt 260) {
+                                            $newArgs = $profCandidate
+                                        }
+                                    }
+                                }
                             }
+
+                            $sc.Arguments = $newArgs
                             $sc.Save()
                             $driftCount++
                             Write-GuardLog -Message "[DRIFT] Re-patched Edge shortcut: $($lnk.FullName)" -LogFile $logFile
@@ -403,6 +614,9 @@ if ($Watch) {
         Start-Sleep -Seconds $IntervalSeconds
     }
 } else {
-    Invoke-GuardPass -Config $cfg | Out-Null
+    $repaired = Invoke-GuardPass -Config $cfg
+    if ($PassThru) {
+        Write-Output $repaired
+    }
     exit 0
 }
