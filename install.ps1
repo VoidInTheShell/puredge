@@ -13,6 +13,9 @@ param(
     [switch]$NoGuard,
     [switch]$CloseEdge,
     [switch]$KeepComponentUpdates,
+    [switch]$KeepStartupBoost,
+    [switch]$KeepSidebar,
+    [switch]$KeepCopilot,
     [switch]$SkipHosts,
     [switch]$SkipShortcuts,
     [string[]]$AllowlistIds = @(),
@@ -120,6 +123,9 @@ if ($InstallGuard) { $ForwardMap["InstallGuard"] = $true; $ForwardCliArgs += "-I
 if ($NoGuard) { $ForwardMap["NoGuard"] = $true; $ForwardCliArgs += "-NoGuard" }
 if ($CloseEdge) { $ForwardMap["CloseEdge"] = $true; $ForwardCliArgs += "-CloseEdge" }
 if ($KeepComponentUpdates) { $ForwardMap["KeepComponentUpdates"] = $true; $ForwardCliArgs += "-KeepComponentUpdates" }
+if ($KeepStartupBoost) { $ForwardMap["KeepStartupBoost"] = $true; $ForwardCliArgs += "-KeepStartupBoost" }
+if ($KeepSidebar) { $ForwardMap["KeepSidebar"] = $true; $ForwardCliArgs += "-KeepSidebar" }
+if ($KeepCopilot) { $ForwardMap["KeepCopilot"] = $true; $ForwardCliArgs += "-KeepCopilot" }
 if ($SkipHosts) { $ForwardMap["SkipHosts"] = $true; $ForwardCliArgs += "-SkipHosts" }
 if ($SkipShortcuts) { $ForwardMap["SkipShortcuts"] = $true; $ForwardCliArgs += "-SkipShortcuts" }
 if ($Status) { $ForwardMap["Status"] = $true; $ForwardCliArgs += "-Status" }

@@ -1,5 +1,6 @@
 # puredge.ps1
 # Core engine for disabling Microsoft Edge cloud-config push mechanisms,
+# ad/shopping/JS script injection, post-close background telemetry processes,
 # preventing NTP extension auto-disable, and managing the PureEdgeGuard startup daemon.
 
 param(
@@ -7,6 +8,9 @@ param(
     [switch]$NoGuard,
     [switch]$CloseEdge,
     [switch]$KeepComponentUpdates,
+    [switch]$KeepStartupBoost,
+    [switch]$KeepSidebar,
+    [switch]$KeepCopilot,
     [switch]$SkipHosts,
     [switch]$SkipShortcuts,
     [string[]]$AllowlistIds = @(),
@@ -22,11 +26,21 @@ param(
     [string]$EdgeWowForcelistKey = "HKLM:\SOFTWARE\WOW6432Node\Policies\Microsoft\Edge\ExtensionInstallForcelist",
     [string]$EdgeUpdatePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate",
     [string]$EdgeUpdateStateKey = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate",
+    [string]$EdgeUpdateState64Key = "HKLM:\SOFTWARE\Microsoft\EdgeUpdate",
+    [string[]]$EdgeUpdateClientStateKeys = @(
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\ClientState",
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\ClientStateMedium",
+        "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\ClientState"
+    ),
+    [string]$LegacyEdgePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\MicrosoftEdge",
+    [string[]]$AutoLaunchRunKeys = @("Auto"),
     [string]$UsersRoot = "C:\Users",
     [string[]]$SystemShortcutRoots = @("C:\Users\Public\Desktop", "C:\ProgramData\Microsoft\Windows\Start Menu"),
     [switch]$SkipFlushDns,
     [switch]$SkipAdminCheck,
     [switch]$SkipScheduledTask,
+    [switch]$SkipBackgroundTaskGuard,
+    [switch]$SkipProcessKill,
     [ValidateSet("Auto", "Running", "Stopped")]
     [string]$ForceEdgeRunningState = "Auto"
 )
@@ -39,6 +53,13 @@ $DefaultEdgePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
 $DefaultEdgeWowForcelistKey = "HKLM:\SOFTWARE\WOW6432Node\Policies\Microsoft\Edge\ExtensionInstallForcelist"
 $DefaultEdgeUpdatePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate"
 $DefaultEdgeUpdateStateKey = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate"
+$DefaultEdgeUpdateState64Key = "HKLM:\SOFTWARE\Microsoft\EdgeUpdate"
+$DefaultEdgeUpdateClientStateKeys = @(
+    "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\ClientState",
+    "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\ClientStateMedium",
+    "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\ClientState"
+)
+$DefaultLegacyEdgePolicyKey = "HKLM:\SOFTWARE\Policies\Microsoft\MicrosoftEdge"
 $DefaultUsersRoot = "C:\Users"
 $DefaultSystemShortcutRoots = @("C:\Users\Public\Desktop", "C:\ProgramData\Microsoft\Windows\Start Menu")
 
@@ -50,6 +71,100 @@ $TaskFolder = "\PureEdge\"
 $TaskName = "PureEdgeGuard"
 $HostsMarkerStart = "# >>> puredge cloud-config block >>>"
 $HostsMarkerEnd = "# <<< puredge cloud-config block <<<"
+
+$BlockedDomains = @(
+    "config.edge.skype.com",
+    "edgeassetservice.azureedge.net",
+    "browser.events.data.microsoft.com",
+    "functional.events.data.microsoft.com",
+    "self.events.data.microsoft.com",
+    "ris.api.iris.microsoft.com",
+    "arc.msn.com",
+    "ntp.msn.com",
+    "shopping.microsoft.com"
+)
+
+$StartupBoostPolicyNames = @(
+    "StartupBoostEnabled",
+    "BackgroundModeEnabled"
+)
+
+$SidebarPolicyNames = @(
+    "HubsSidebarEnabled",
+    "StandaloneHubsSidebarEnabled",
+    "SearchInSidebarEnabled",
+    "EdgeOpenInSidebarEnabled",
+    "EdgeSidebarCustomizeEnabled",
+    "PersonalizeTopSitesInCustomizeSidebarEnabled",
+    "EdgeEDropEnabled"
+)
+
+$CopilotPolicyNames = @(
+    "GenAILocalFoundationalModelSettings",
+    "BuiltInAIAPIsEnabled",
+    "AIGenThemesEnabled",
+    "ComposeInlineEnabled",
+    "EdgeHistoryAISearchEnabled",
+    "Microsoft365CopilotChatIconEnabled",
+    "CopilotPageContext",
+    "EdgeEntraCopilotPageContext",
+    "CopilotAddressBarSuggestionsEnabled",
+    "NewTabPageBingChatEnabled",
+    "CopilotNewTabPageEnabled"
+)
+
+$AllManagedEdgePolicies = @(
+    "ExperimentationAndConfigurationServiceControl",
+    "UpdaterExperimentationAndConfigurationServiceControl",
+    "ChromeVariations",
+    "ComponentUpdatesMode",
+    "ComponentUpdatesEnabled",
+    "AutoLaunchProtocolsComponentEnabled",
+    "EdgeAssetDeliveryServiceEnabled",
+    "EdgeManagementEnabled",
+    "ExtensionUnpublishedAvailability",
+    "ExtensionManifestV2Availability",
+    "ExtensionInstallCloudPolicyChecksEnabled",
+    "PromotionalTabsEnabled",
+    "ShowRecommendationsEnabled",
+    "SpotlightExperiencesAndRecommendationsEnabled",
+    "DefaultBrowserSettingsCampaignEnabled",
+    "EdgeShoppingAssistantEnabled",
+    "ShowMicrosoftRewards",
+    "NewTabPageContentEnabled",
+    "NewTabPageHideDefaultTopSites",
+    "NewTabPageAppLauncherEnabled",
+    "NewTabPagePrerenderEnabled",
+    "AddressBarTrendingSuggestEnabled",
+    "ShowAcrobatSubscriptionButton",
+    "ShowPDFDefaultRecommendationsEnabled",
+    "HideFirstRunExperience",
+    "UserFeedbackAllowed",
+    "DiagnosticData",
+    "MetricsReportingEnabled",
+    "PersonalizationReportingEnabled",
+    "Edge3PSerpTelemetryEnabled",
+    "UrlDiagnosticDataEnabled",
+    "VisualSearchEnabled",
+    "QuickSearchShowMiniMenu",
+    "TextPredictionEnabled",
+    "AlternateErrorPagesEnabled",
+    "ResolveNavigationErrorsUseWebService",
+    "SearchbarAllowed",
+    "SearchbarIsEnabledOnStartup",
+    "ImportOnEachLaunch",
+    "AutoImportAtFirstRun",
+    "SmartScreenPuaEnabled",
+    "ScarewareBlockerProtectionEnabled",
+    "TyposquattingCheckerEnabled",
+    "CommandLineFlagSecurityWarningsEnabled"
+) + $StartupBoostPolicyNames + $SidebarPolicyNames + $CopilotPolicyNames
+
+$AllManagedEdgeUpdatePolicies = @(
+    "UpdaterExperimentationAndConfigurationServiceControl",
+    "CreateDesktopShortcutDefault",
+    "CreateDesktopShortcut{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}"
+)
 
 if (-not $TargetUserProfile) {
     $TargetUserProfile = $env:USERPROFILE
@@ -101,7 +216,7 @@ function Get-DetectedNtpExtensionIds {
                 $pRaw = Get-Content -Path $prefsPath -Raw -Encoding UTF8
                 if ($pRaw) {
                     $pJson = $pRaw | ConvertFrom-Json
-                    if ($pJson -and ($pJson.PSObject.Properties["extensions"]) -and ($null -ne $pJson.extensions)) {
+                    if ($pJson -and ($pJson -is [PSCustomObject]) -and ($pJson.PSObject.Properties["extensions"]) -and ($pJson.extensions -is [PSCustomObject])) {
                         if (($pJson.extensions.PSObject.Properties["chrome_url_overrides"]) -and ($null -ne $pJson.extensions.chrome_url_overrides) -and ($pJson.extensions.chrome_url_overrides.PSObject.Properties["newtab"])) {
                             foreach ($entry in $pJson.extensions.chrome_url_overrides.newtab) {
                                 if (($entry -is [PSCustomObject]) -and ($entry.PSObject.Properties["entry"]) -and ($entry.entry -match "chrome-extension://([a-p]{32})/")) {
@@ -142,7 +257,7 @@ function Get-DetectedNtpExtensionIds {
                 $spRaw = Get-Content -Path $spPath -Raw -Encoding UTF8
                 if ($spRaw) {
                     $spJson = $spRaw | ConvertFrom-Json
-                    if ($spJson -and ($spJson.PSObject.Properties["extensions"]) -and ($null -ne $spJson.extensions) -and ($spJson.extensions.PSObject.Properties["settings"]) -and ($null -ne $spJson.extensions.settings)) {
+                    if ($spJson -and ($spJson -is [PSCustomObject]) -and ($spJson.PSObject.Properties["extensions"]) -and ($spJson.extensions -is [PSCustomObject]) -and ($spJson.extensions.PSObject.Properties["settings"]) -and ($spJson.extensions.settings -is [PSCustomObject])) {
                         foreach ($prop in $spJson.extensions.settings.PSObject.Properties) {
                             $extInfo = $prop.Value
                             if (($extInfo -is [PSCustomObject]) -and ($extInfo.PSObject.Properties["manifest"]) -and ($null -ne $extInfo.manifest) -and ($extInfo.manifest.PSObject.Properties["chrome_url_overrides"])) {
@@ -174,17 +289,31 @@ function Show-PureEdgeStatus {
         "UpdaterExperimentationAndConfigurationServiceControl",
         "ChromeVariations",
         "ComponentUpdatesMode",
-        "ComponentUpdatesEnabled",
         "EdgeAssetDeliveryServiceEnabled",
         "EdgeManagementEnabled",
-        "ExtensionUnpublishedAvailability",
         "ExtensionManifestV2Availability",
-        "ExtensionInstallCloudPolicyChecksEnabled"
+        "EdgeShoppingAssistantEnabled",
+        "ShowMicrosoftRewards",
+        "NewTabPageContentEnabled",
+        "ImportOnEachLaunch",
+        "StartupBoostEnabled",
+        "BackgroundModeEnabled",
+        "SearchbarAllowed",
+        "HubsSidebarEnabled",
+        "GenAILocalFoundationalModelSettings",
+        "Microsoft365CopilotChatIconEnabled"
     )
     Write-Output ""
     Write-Output "[1] Registry Policies ($EdgePolicyKey):"
     if (Test-Path $EdgePolicyKey) {
         $props = Get-ItemProperty -Path $EdgePolicyKey -ErrorAction SilentlyContinue
+        $presentCount = 0
+        foreach ($mp in $AllManagedEdgePolicies) {
+            if ($props -and ($props.PSObject.Properties[$mp])) {
+                $presentCount++
+            }
+        }
+        Write-Output ("    Managed Edge policies active: {0}/{1}" -f $presentCount, $AllManagedEdgePolicies.Count)
         foreach ($kp in $keyPolicies) {
             if ($props -and ($props.PSObject.Properties[$kp])) {
                 Write-Output ("    [OK]   {0} = {1}" -f $kp, $props.$kp)
@@ -194,6 +323,13 @@ function Show-PureEdgeStatus {
         }
     } else {
         Write-Output "    [MISS] Policy key not configured."
+    }
+
+    if (Test-Path $EdgeUpdatePolicyKey) {
+        $euProps = Get-ItemProperty -Path $EdgeUpdatePolicyKey -ErrorAction SilentlyContinue
+        $euEcs = if ($euProps -and ($euProps.PSObject.Properties["UpdaterExperimentationAndConfigurationServiceControl"])) { $euProps.UpdaterExperimentationAndConfigurationServiceControl } else { "MISS" }
+        $euShortcut = if ($euProps -and ($euProps.PSObject.Properties["CreateDesktopShortcutDefault"])) { $euProps.CreateDesktopShortcutDefault } else { "MISS" }
+        Write-Output ("    EdgeUpdate policies: ECS={0}, CreateDesktopShortcutDefault={1}" -f $euEcs, $euShortcut)
     }
 
     $flNormal = Test-Path (Join-Path $EdgePolicyKey "ExtensionInstallForcelist")
@@ -213,9 +349,9 @@ function Show-PureEdgeStatus {
     }
 
     Write-Output ""
-    Write-Output "[2] Local Cloud-Config Caches ($TargetUserProfile):"
+    Write-Output "[2] Local Cloud-Config, Ad/JS Script & Metrics Caches ($TargetUserProfile):"
     $ud = Join-Path $TargetUserProfile "AppData\Local\Microsoft\Edge\User Data"
-    foreach ($sf in @("VariationsSeedV2", "VariationsRuntimeSeedV2", "VariationsSafeSeedV2")) {
+    foreach ($sf in @("VariationsSeedV2", "VariationsRuntimeSeedV2", "VariationsSafeSeedV2", "Variations")) {
         $fp = Join-Path $ud $sf
         if (-not (Test-Path $fp)) {
             Write-Output "    [CLEAN]   $sf"
@@ -229,7 +365,23 @@ function Show-PureEdgeStatus {
             }
         }
     }
-    foreach ($cd in @("EADPData Component", "Domain Actions", "EdgeArbitration", "Edge Signal Triggers", "Edge3pSerp")) {
+    $statusDirs = @(
+        "EADPData Component",
+        "Domain Actions",
+        "EdgeArbitration",
+        "Edge Signal Triggers",
+        "Edge3pSerp",
+        "Edge Shopping",
+        "Edge Wallet",
+        "Edge Entity Extraction",
+        "Edge Sidebar",
+        "Edge Notifications",
+        "Nurturing",
+        "PlatformExperiencesHelper",
+        "EdgeOptimizationGuideModelsManifest",
+        "BrowserMetrics"
+    )
+    foreach ($cd in $statusDirs) {
         $dp = Join-Path $ud $cd
         if (-not (Test-Path $dp)) {
             Write-Output "    [CLEAN]   $cd"
@@ -242,21 +394,68 @@ function Show-PureEdgeStatus {
             }
         }
     }
+    $defProf = Join-Path $ud "Default"
+    if (Test-Path $defProf) {
+        foreach ($pd in @("AdPlatform", "Asset Store", "EdgeCoupons", "Nurturing", "EntityExtraction")) {
+            $pdp = Join-Path $defProf $pd
+            if (Test-Path $pdp) {
+                $pfCount = @(Get-ChildItem -Path $pdp -File -Recurse -ErrorAction SilentlyContinue).Count
+                if ($pfCount -gt 0) {
+                    Write-Output "    [ACTIVE]  Default\$pd ($pfCount file(s))"
+                }
+            }
+        }
+    }
 
     Write-Output ""
     Write-Output "[3] Hosts Block:"
     if (Test-Path $HostsPath) {
         $hContent = Get-Content -Path $HostsPath -Raw -Encoding UTF8
         if (-not $hContent) { $hContent = "" }
-        foreach ($dom in @("config.edge.skype.com", "edgeassetservice.azureedge.net")) {
+        foreach ($dom in $BlockedDomains) {
             $blocked = $hContent -match [regex]::Escape($dom)
             $tag = if ($blocked) { "[BLOCKED]" } else { "[OPEN]   " }
             Write-Output "    $tag $dom"
         }
+        $storeBlocked = $hContent -match "(?m)^\s*0\.0\.0\.0\s+edge\.microsoft\.com\s*$"
+        $storeTag = if ($storeBlocked) { "[WARN]   " } else { "[OK]     " }
+        Write-Output "    $storeTag edge.microsoft.com (Add-ons Store kept open)"
     }
 
     Write-Output ""
-    Write-Output "[4] Startup Guard Daemon (\PureEdge\PureEdgeGuard):"
+    Write-Output "[4] Post-Close Stealth Persistence & Background Processes:"
+    $autoLaunchHits = @()
+    $runPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+    if (($AutoLaunchRunKeys.Count -gt 0) -and ($AutoLaunchRunKeys[0] -ne "Auto")) {
+        $runPath = $AutoLaunchRunKeys[0]
+    }
+    if (Test-Path $runPath) {
+        $rProps = Get-ItemProperty -Path $runPath -ErrorAction SilentlyContinue
+        if ($rProps) {
+            foreach ($rp in $rProps.PSObject.Properties) {
+                if ($rp.Name -like "MicrosoftEdgeAutoLaunch_*") {
+                    $autoLaunchHits += $rp.Name
+                }
+            }
+        }
+    }
+    if ($autoLaunchHits.Count -eq 0) {
+        Write-Output "    [CLEAN]   MicrosoftEdgeAutoLaunch Run key"
+    } else {
+        Write-Output ("    [ACTIVE]  MicrosoftEdgeAutoLaunch Run key: " + ($autoLaunchHits -join ", "))
+    }
+
+    if (-not $SkipProcessKill) {
+        $pehNow = @(Get-Process -Name "platform_experiences_helper" -ErrorAction SilentlyContinue)
+        if ($pehNow.Count -eq 0) {
+            Write-Output "    [CLEAN]   platform_experiences_helper.exe (not running)"
+        } else {
+            Write-Output "    [ACTIVE]  platform_experiences_helper.exe ($($pehNow.Count) process(es))"
+        }
+    }
+
+    Write-Output ""
+    Write-Output "[5] Startup Guard Daemon (\PureEdge\PureEdgeGuard):"
     if ($SkipScheduledTask) {
         Write-Output "    [SKIPPED]"
     } else {
@@ -299,11 +498,8 @@ function Install-GuardTask {
     $actionArgs = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$GuardDestPath`" -Once -ConfigPath `"$ConfigPath`""
     $action = New-ScheduledTaskAction -Execute $shellExe -Argument $actionArgs
 
-    # Trigger 1: At system startup + repeating interval indefinitely
     $trigStartup = New-ScheduledTaskTrigger -AtStartup
-    # Trigger 2: At any user logon
     $trigLogon = New-ScheduledTaskTrigger -AtLogOn
-    # Trigger 3: Periodic repetition (uses Once trigger with RepetitionInterval, compatible with PS 5.1 & 7)
     $startTime = (Get-Date).AddMinutes(1)
     $trigRepeat = New-ScheduledTaskTrigger -Once -At $startTime -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes)
 
@@ -316,7 +512,6 @@ function Install-GuardTask {
         -MultipleInstances IgnoreNew `
         -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
 
-    # Remove existing task if present
     Unregister-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
 
     Register-ScheduledTask `
@@ -326,7 +521,7 @@ function Install-GuardTask {
         -Trigger @($trigStartup, $trigLogon, $trigRepeat) `
         -Principal $principal `
         -Settings $settings `
-        -Description "PureEdge Guard Daemon: prevents Microsoft Edge from restoring ECS, EADPData, and cloud-config policies." `
+        -Description "PureEdge Guard Daemon: prevents Microsoft Edge from restoring cloud-config, ad/script components, and stealth background tasks." `
         -Force | Out-Null
 
     Write-Output "[OK] Installed startup Guard Daemon: $TaskFolder$TaskName (AtStartup + AtLogOn + every ${IntervalMinutes}m, SYSTEM, Hidden)"
@@ -340,55 +535,60 @@ function Invoke-PureEdgeUninstall {
 
     Write-Output "[INFO] Uninstalling puredge..."
 
-    # 1. Remove Scheduled Task
+    # 1. Remove Scheduled Task and re-enable any PlatformExperiencesHelper tasks if disabled
     if (-not $SkipScheduledTask) {
         $task = Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
         if ($task) {
             Unregister-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
             Write-Output "[OK] Removed Scheduled Task: $TaskFolder$TaskName"
         }
+        try {
+            $pehTasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object {
+                ($_.TaskName -like "*PlatformExperiencesHelper*") -and ($_.State -eq "Disabled")
+            })
+            foreach ($pt in $pehTasks) {
+                Enable-ScheduledTask -TaskPath $pt.TaskPath -TaskName $pt.TaskName -ErrorAction SilentlyContinue | Out-Null
+            }
+        }
+        catch {
+            # Ignore
+        }
     }
 
-    # 2. Remove puredge Registry policies
-    $policyNames = @(
-        "ExperimentationAndConfigurationServiceControl",
-        "UpdaterExperimentationAndConfigurationServiceControl",
-        "ChromeVariations",
-        "ComponentUpdatesMode",
-        "ComponentUpdatesEnabled",
-        "AutoLaunchProtocolsComponentEnabled",
-        "EdgeAssetDeliveryServiceEnabled",
-        "EdgeManagementEnabled",
-        "ExtensionUnpublishedAvailability",
-        "ExtensionManifestV2Availability",
-        "ExtensionInstallCloudPolicyChecksEnabled",
-        "PromotionalTabsEnabled",
-        "ShowRecommendationsEnabled",
-        "SpotlightExperiencesAndRecommendationsEnabled",
-        "DefaultBrowserSettingsCampaignEnabled",
-        "DiagnosticData",
-        "MetricsReportingEnabled",
-        "PersonalizationReportingEnabled",
-        "Edge3PSerpTelemetryEnabled",
-        "SmartScreenPuaEnabled",
-        "ScarewareBlockerProtectionEnabled",
-        "TyposquattingCheckerEnabled",
-        "CommandLineFlagSecurityWarningsEnabled"
-    )
+    # 2. Remove all puredge Registry policies
     if (Test-Path $EdgePolicyKey) {
-        foreach ($pn in $policyNames) {
+        foreach ($pn in $AllManagedEdgePolicies) {
             Remove-ItemProperty -Path $EdgePolicyKey -Name $pn -ErrorAction SilentlyContinue
         }
         Write-Output "[OK] Removed puredge policies from $EdgePolicyKey"
     }
 
     if (Test-Path $EdgeUpdatePolicyKey) {
-        Remove-ItemProperty -Path $EdgeUpdatePolicyKey -Name "UpdaterExperimentationAndConfigurationServiceControl" -ErrorAction SilentlyContinue
-        Write-Output "[OK] Removed UpdaterExperimentationAndConfigurationServiceControl from $EdgeUpdatePolicyKey"
+        foreach ($eup in $AllManagedEdgeUpdatePolicies) {
+            Remove-ItemProperty -Path $EdgeUpdatePolicyKey -Name $eup -ErrorAction SilentlyContinue
+        }
+        Write-Output "[OK] Removed puredge policies from $EdgeUpdatePolicyKey"
+    }
+
+    if ($LegacyEdgePolicyKey) {
+        $legacyMain = Join-Path $LegacyEdgePolicyKey "Main"
+        if (Test-Path $legacyMain) {
+            Remove-ItemProperty -Path $legacyMain -Name "AllowPrelaunch" -ErrorAction SilentlyContinue
+        }
+        $legacyTab = Join-Path $LegacyEdgePolicyKey "TabPreloader"
+        if (Test-Path $legacyTab) {
+            Remove-ItemProperty -Path $legacyTab -Name "AllowTabPreloading" -ErrorAction SilentlyContinue
+        }
+        Write-Output "[OK] Removed legacy prelaunch policies from $LegacyEdgePolicyKey"
     }
 
     # 3. Clean hosts entries added by puredge
     if (Test-Path $HostsPath) {
+        $legacyLineSet = @("# Edge Cloud Config Block")
+        foreach ($dom in $BlockedDomains) {
+            $legacyLineSet += "0.0.0.0 $dom"
+        }
+
         $lines = @(Get-Content -Path $HostsPath -Encoding UTF8)
         $filtered = @()
         $inBlock = $false
@@ -398,7 +598,7 @@ function Invoke-PureEdgeUninstall {
             if ($trimmedLine -eq $HostsMarkerStart) { $inBlock = $true; continue }
             if ($trimmedLine -eq $HostsMarkerEnd) { $inBlock = $false; continue }
             if ($inBlock) { continue }
-            if (($trimmedLine -eq "0.0.0.0 config.edge.skype.com") -or ($trimmedLine -eq "0.0.0.0 edgeassetservice.azureedge.net") -or ($trimmedLine -eq "# Edge Cloud Config Block")) {
+            if ($legacyLineSet -contains $trimmedLine) {
                 continue
             }
             $filtered += $line
@@ -423,28 +623,55 @@ function Invoke-PureEdgeUninstall {
             $shortcutDirs += (Join-Path $uDir.FullName "AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")
         }
     }
-    $wsh = New-Object -ComObject WScript.Shell
-    foreach ($dir in $shortcutDirs) {
-        if ((-not $dir) -or (-not (Test-Path $dir))) { continue }
-        $lnks = @(Get-ChildItem -Path $dir -Recurse -Filter "*.lnk" -ErrorAction SilentlyContinue)
-        foreach ($lnk in $lnks) {
-            try {
-                $sc = $wsh.CreateShortcut($lnk.FullName)
-                if ($sc.TargetPath -and ($sc.TargetPath -like "*\msedge.exe") -and $sc.Arguments -and ($sc.Arguments -like "*msPreventTabUpdateNTPHijack*")) {
-                    $restoredArgs = ($sc.Arguments -replace "--disable-features=\S+", "")
-                    $sc.Arguments = ($restoredArgs -replace "\s{2,}", " ").Trim()
-                    $sc.Save()
-                    Write-Output "[OK] Restored shortcut: $($lnk.FullName)"
+    $wsh = $null
+    try {
+        foreach ($dir in $shortcutDirs) {
+            if ((-not $dir) -or (-not [System.IO.Directory]::Exists($dir))) { continue }
+            $lnks = @(Get-ChildItem -Path $dir -Recurse -Filter "*.lnk" -ErrorAction SilentlyContinue)
+            foreach ($lnk in $lnks) {
+                try {
+                    if (($lnk.Length -le 0) -or ($lnk.Length -le 262144)) {
+                        if ($lnk.Length -le 0) { continue }
+                        $bytes = [System.IO.File]::ReadAllBytes($lnk.FullName)
+                        $ascii = [System.Text.Encoding]::ASCII.GetString($bytes)
+                        $hasFlag = ($ascii.IndexOf("msPreventTabUpdateNTPHijack", [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+                        if ((-not $hasFlag) -and ($bytes.Length -ge 2)) {
+                            $evenLen = $bytes.Length - ($bytes.Length % 2)
+                            $u0 = [System.Text.Encoding]::Unicode.GetString($bytes, 0, $evenLen)
+                            $hasFlag = ($u0.IndexOf("msPreventTabUpdateNTPHijack", [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+                            if ((-not $hasFlag) -and ($bytes.Length -ge 3)) {
+                                $oddLen = ($bytes.Length - 1) - (($bytes.Length - 1) % 2)
+                                $u1 = [System.Text.Encoding]::Unicode.GetString($bytes, 1, $oddLen)
+                                $hasFlag = ($u1.IndexOf("msPreventTabUpdateNTPHijack", [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+                            }
+                        }
+                        if (-not $hasFlag) { continue }
+                    }
+                    if ($null -eq $wsh) {
+                        $wsh = New-Object -ComObject WScript.Shell
+                    }
+                    $sc = $wsh.CreateShortcut($lnk.FullName)
+                    if ($sc.TargetPath -and ($sc.TargetPath -like "*\msedge.exe") -and $sc.Arguments -and ($sc.Arguments -like "*msPreventTabUpdateNTPHijack*")) {
+                        $restoredArgs = ($sc.Arguments -replace "--disable-features=\S+", "")
+                        $sc.Arguments = ($restoredArgs -replace "\s{2,}", " ").Trim()
+                        $sc.Save()
+                        Write-Output "[OK] Restored shortcut: $($lnk.FullName)"
+                    }
+                }
+                catch {
+                    # Ignore
                 }
             }
-            catch {
-                # Ignore
-            }
+        }
+    }
+    finally {
+        if ($null -ne $wsh) {
+            [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($wsh)
         }
     }
 
     # 5. Remove installed runtime files (keep backups directory if present)
-    foreach ($f in @($ConfigPath, $GuardDestPath, $EngineDestPath, $LogPath)) {
+    foreach ($f in @($ConfigPath, $GuardDestPath, $EngineDestPath, $LogPath, "$LogPath.old")) {
         if (Test-Path $f) {
             Remove-Item -Path $f -Force -ErrorAction SilentlyContinue
         }
@@ -490,6 +717,7 @@ Write-Output "[INFO] Backup directory: $BackupDir"
 $regEdgePath = ConvertTo-RegExePath -PsRegPath $EdgePolicyKey
 $regWowParent = if ($EdgeWowForcelistKey) { ConvertTo-RegExePath -PsRegPath (Split-Path -Parent $EdgeWowForcelistKey) } else { "" }
 $regEdgeUpdatePath = ConvertTo-RegExePath -PsRegPath $EdgeUpdatePolicyKey
+$regLegacyEdgePath = ConvertTo-RegExePath -PsRegPath $LegacyEdgePolicyKey
 
 if ($regEdgePath) {
     & reg.exe export $regEdgePath (Join-Path $BackupDir "HKLM_Policies_Edge.reg") /y 2>$null | Out-Null
@@ -500,12 +728,19 @@ if ($regWowParent) {
 if ($regEdgeUpdatePath) {
     & reg.exe export $regEdgeUpdatePath (Join-Path $BackupDir "HKLM_Policies_EdgeUpdate.reg") /y 2>$null | Out-Null
 }
+if ($regLegacyEdgePath) {
+    & reg.exe export $regLegacyEdgePath (Join-Path $BackupDir "HKLM_Policies_MicrosoftEdge.reg") /y 2>$null | Out-Null
+}
 if (Test-Path $HostsPath) {
     Copy-Item -Path $HostsPath -Destination (Join-Path $BackupDir "hosts.bak") -Force
 }
 $PrefsBackupSrc = Join-Path $TargetUserProfile "AppData\Local\Microsoft\Edge\User Data\Default\Preferences"
 if (Test-Path $PrefsBackupSrc) {
     Copy-Item -Path $PrefsBackupSrc -Destination (Join-Path $BackupDir "Preferences.bak") -Force
+}
+$LocalStateBackupSrc = Join-Path $TargetUserProfile "AppData\Local\Microsoft\Edge\User Data\Local State"
+if (Test-Path $LocalStateBackupSrc) {
+    Copy-Item -Path $LocalStateBackupSrc -Destination (Join-Path $BackupDir "Local_State.bak") -Force
 }
 Write-Output "[OK] Backups saved."
 
@@ -529,7 +764,7 @@ if ($ForceEdgeRunningState -eq "Auto") {
 }
 if (($edgeProcs.Count -gt 0) -and (-not $ShouldCloseEdge) -and (-not $NonInteractive)) {
     $procCount = $edgeProcs.Count
-    $ans = Read-Host "Microsoft Edge is running ($procCount processes). Close Edge now for full cache/Preferences cleanup? [Y/n]"
+    $ans = Read-Host "Microsoft Edge is running ($procCount processes). Close Edge now for full cache/Preferences/Local State cleanup? [Y/n]"
     if ((-not $ans) -or ($ans -match "^[Yy]")) {
         $ShouldCloseEdge = $true
     }
@@ -541,20 +776,52 @@ if ($InstallGuard) {
 } elseif ($NoGuard) {
     $ShouldInstallGuard = $false
 } elseif (-not $NonInteractive) {
-    $ansGuard = Read-Host "Install boot-start Guard Daemon (PureEdgeGuard) to prevent Edge from restoring cloud configs? [Y/n]"
+    $ansGuard = Read-Host "Install boot-start Guard Daemon (PureEdgeGuard) to prevent Edge from restoring cloud configs and stealth tasks? [Y/n]"
     if ((-not $ansGuard) -or ($ansGuard -match "^[Yy]")) {
         $ShouldInstallGuard = $true
     }
 }
 
-if ($ShouldCloseEdge -and ($edgeProcs.Count -gt 0) -and ($ForceEdgeRunningState -eq "Auto")) {
-    Write-Output "[INFO] Closing running msedge processes..."
-    Stop-Process -Name "msedge" -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 2
-    Write-Output "[OK] Edge closed."
+if ($ShouldCloseEdge -and ($ForceEdgeRunningState -eq "Auto") -and (-not $SkipProcessKill)) {
+    if ($edgeProcs.Count -gt 0) {
+        Write-Output "[INFO] Closing running msedge processes..."
+        Stop-Process -Name "msedge" -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        Write-Output "[OK] Edge closed."
+    }
+    $pehProcs = @(Get-Process -Name "platform_experiences_helper" -ErrorAction SilentlyContinue)
+    if ($pehProcs.Count -gt 0) {
+        Stop-Process -Name "platform_experiences_helper" -Force -ErrorAction SilentlyContinue
+        Write-Output "[OK] Stopped platform_experiences_helper.exe."
+    }
 }
 
-# 4. Stage scripts & write persistent config under InstallRoot
+# 4. If user opted to keep StartupBoost / Sidebar / Copilot, remove previously set policies for those categories
+if (Test-Path $EdgePolicyKey) {
+    if ($KeepStartupBoost) {
+        foreach ($pn in $StartupBoostPolicyNames) {
+            Remove-ItemProperty -Path $EdgePolicyKey -Name $pn -ErrorAction SilentlyContinue
+        }
+        if ($LegacyEdgePolicyKey) {
+            $lm = Join-Path $LegacyEdgePolicyKey "Main"
+            if (Test-Path $lm) { Remove-ItemProperty -Path $lm -Name "AllowPrelaunch" -ErrorAction SilentlyContinue }
+            $lt = Join-Path $LegacyEdgePolicyKey "TabPreloader"
+            if (Test-Path $lt) { Remove-ItemProperty -Path $lt -Name "AllowTabPreloading" -ErrorAction SilentlyContinue }
+        }
+    }
+    if ($KeepSidebar) {
+        foreach ($pn in $SidebarPolicyNames) {
+            Remove-ItemProperty -Path $EdgePolicyKey -Name $pn -ErrorAction SilentlyContinue
+        }
+    }
+    if ($KeepCopilot) {
+        foreach ($pn in $CopilotPolicyNames) {
+            Remove-ItemProperty -Path $EdgePolicyKey -Name $pn -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+# 5. Stage scripts & write persistent config under InstallRoot
 if (-not (Test-Path $InstallRoot)) {
     New-Item -ItemType Directory -Path $InstallRoot -Force | Out-Null
 }
@@ -567,10 +834,13 @@ if ($ThisScriptPath -ne $EngineDestPath) {
 
 $CompMode = if ($KeepComponentUpdates) { 1 } else { 2 }
 $ConfigObj = [ordered]@{
-    Version              = "1.0.0"
+    Version              = "2.0.0"
     InstalledAt          = (Get-Date -Format "o")
     AllowlistIds         = $AllAllowIds
     ComponentUpdatesMode = $CompMode
+    KeepStartupBoost     = [bool]$KeepStartupBoost
+    KeepSidebar          = [bool]$KeepSidebar
+    KeepCopilot          = [bool]$KeepCopilot
     SkipHosts            = [bool]$SkipHosts
     SkipShortcuts        = [bool]$SkipShortcuts
     GuardEnabled         = [bool]$ShouldInstallGuard
@@ -578,29 +848,38 @@ $ConfigObj = [ordered]@{
     LogPath              = $LogPath
 }
 
-# Include optional path/state overrides only when customized (preserves exact production config schema)
+# Include optional path/state overrides only when customized (preserves clean production config schema)
 if ($EdgePolicyKey -ne $DefaultEdgePolicyKey) { $ConfigObj["EdgePolicyKey"] = $EdgePolicyKey }
 if ($EdgeWowForcelistKey -ne $DefaultEdgeWowForcelistKey) { $ConfigObj["EdgeWowForcelistKey"] = $EdgeWowForcelistKey }
 if ($EdgeUpdatePolicyKey -ne $DefaultEdgeUpdatePolicyKey) { $ConfigObj["EdgeUpdatePolicyKey"] = $EdgeUpdatePolicyKey }
 if ($EdgeUpdateStateKey -ne $DefaultEdgeUpdateStateKey) { $ConfigObj["EdgeUpdateStateKey"] = $EdgeUpdateStateKey }
+if ($EdgeUpdateState64Key -ne $DefaultEdgeUpdateState64Key) { $ConfigObj["EdgeUpdateState64Key"] = $EdgeUpdateState64Key }
+$defaultCsSig = ($DefaultEdgeUpdateClientStateKeys -join "|")
+$currentCsSig = (@($EdgeUpdateClientStateKeys) -join "|")
+if ($currentCsSig -ne $defaultCsSig) { $ConfigObj["EdgeUpdateClientStateKeys"] = @($EdgeUpdateClientStateKeys) }
+if ($LegacyEdgePolicyKey -ne $DefaultLegacyEdgePolicyKey) { $ConfigObj["LegacyEdgePolicyKey"] = $LegacyEdgePolicyKey }
+$autoRunSig = (@($AutoLaunchRunKeys) -join "|")
+if ($autoRunSig -ne "Auto") { $ConfigObj["AutoLaunchRunKeys"] = @($AutoLaunchRunKeys) }
 if ($HostsPath -ne $DefaultHostsPath) { $ConfigObj["HostsPath"] = $HostsPath }
 if ($UsersRoot -ne $DefaultUsersRoot) { $ConfigObj["UsersRoot"] = $UsersRoot }
 $defaultShortcutSig = ($DefaultSystemShortcutRoots -join "|")
 $currentShortcutSig = (@($SystemShortcutRoots) -join "|")
 if ($currentShortcutSig -ne $defaultShortcutSig) { $ConfigObj["SystemShortcutRoots"] = @($SystemShortcutRoots) }
 if ($SkipFlushDns) { $ConfigObj["SkipFlushDns"] = $true }
+if ($SkipBackgroundTaskGuard) { $ConfigObj["SkipBackgroundTaskGuard"] = $true }
+if ($SkipProcessKill) { $ConfigObj["SkipProcessKill"] = $true }
 if ($ForceEdgeRunningState -ne "Auto") { $ConfigObj["ForceEdgeRunningState"] = $ForceEdgeRunningState }
 
 $ConfigJson = $ConfigObj | ConvertTo-Json -Depth 10
 [System.IO.File]::WriteAllText($ConfigPath, $ConfigJson, (New-Object System.Text.UTF8Encoding($false)))
 Write-Output "[OK] Saved configuration: $ConfigPath"
 
-# 5. Execute immediate enforcement pass via puredge-guard.ps1 -Once
-Write-Output "[INFO] Applying Edge policies, purging cloud caches, updating hosts & shortcuts..."
+# 6. Execute immediate enforcement pass via puredge-guard.ps1 -Once
+Write-Output "[INFO] Applying Edge policies, purging cloud/ad/script caches, neutralizing stealth auto-launch, updating hosts & shortcuts..."
 & $GuardDestPath -Once -ConfigPath $ConfigPath
 Write-Output "[OK] Enforcement pass complete."
 
-# 6. Install or remove startup Guard Daemon as selected
+# 7. Install or remove startup Guard Daemon as selected
 if ($ShouldInstallGuard) {
     Install-GuardTask -IntervalMinutes $GuardIntervalMinutes
 } else {
