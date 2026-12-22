@@ -9,6 +9,10 @@
   <img src="https://img.shields.io/badge/Guard-Optional%20Startup%20Daemon-059669?style=flat-square" alt="Optional Startup Guard Daemon">
 </p>
 
+**puredge** 是一款面向 Windows 平台的 Microsoft Edge 反云控与扩展保护工具。它通过一键写入 23 条官方 `HKLM` 组策略、自动识别并将第三方新标签页扩展（如 MONKNOW、Infinity、iTab、Tabliss 等）纳入白名单、清空本地已下发的云控载荷、屏蔽纯云控域名及加固启动参数，彻底解决 Edge 隔一段时间就以“出于安全原因”自动关闭新标签页扩展的问题，并可选安装零常驻内存的开机自启守护进程（`PureEdgeGuard`），在 Edge 后续运行或版本更新时持续防止云控配置死灰复燃（同时保留扩展商店与同步正常使用）。
+
+**什么是 Edge 云控机制？** 现代版 Microsoft Edge 并不只依赖主程序版本更新，而是在后台维护了多条独立于用户设置的远程配置下发通道：包括每隔数小时向 `config.edge.skype.com` 拉取实验开关的 **ECS / Variations（`Variations*SeedV2`）**、通过 **Component Updater** 静默推送的加密反劫持名单（`EADPData Component`，内含云端维护的新标签页扩展白名单 `kExtensionNtpAllowedIdList`）与域名干预模块（`Domain Actions` / `EdgeArbitration` / `Edge Signal Triggers`），以及 **Edge Asset Delivery**、**UX Config** 和扩展远程吊销/低信任策略拦截（`LowTrustPolicyInstallBlockManager`）。即便用户手动重新启用扩展或修改设置，只要这些云控通道仍在运行，Edge 便会周期性拉取新策略并再次把扩展关闭。
+
 ---
 
 ## 一键安装（One-Click Install）
