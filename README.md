@@ -144,6 +144,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\PureEdge\pure
 
 ---
 
+## 自动化测试（Automated Tests）
+
+项目内置零外部依赖的隔离测试套件 [tests/Run-Tests.ps1](./tests/Run-Tests.ps1)，使用临时目录与独立 `HKCU:\Software\PureEdgeTest_*` 注册表分支运行，**不修改本机真实策略、`hosts`、Edge 配置或运行中进程**，并覆盖：
+
+- **Suite A（精确检测与手术式剔除）**：多 Profile 新标签页扩展识别、`ExtensionInstallForcelist` 仅剔除冲突项（保留无关强装项）、空占位（`<=128 B`）与真实云控载荷区分、`Preferences` 精确清理与 `Secure Preferences` SHA256 零改动、`hosts` 保留扩展商店、快捷方式 `<260` 字符与非 Edge 快捷方式零误伤。
+- **Suite B（Edge 运行期持续阻断）**：Edge 运行中实时拦截并修复策略回退、云控载荷重生、快捷方式覆写与 `hosts` 还原；Edge 退出后自动清理 `Preferences`；真实拉起 `puredge-guard.ps1 -Watch` 后台进程完成 3 波连续攻击注入与自动拦截验证。
+- **Suite C（幂等性、卸载回滚与双引擎语法）**：二次巡检 `0` 漂移、`-Status` / `-Uninstall` 闭环、纯 ASCII 检查与 PowerShell 5.1 / 7+ 语法检查。
+
+```powershell
+# PowerShell 7+
+.\tests\Run-Tests.ps1
+
+# Windows PowerShell 5.1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1
+```
+
+---
+
 ## 注意事项与回滚
 
 - **备份路径**：每次运行均会在 `C:\ProgramData\PureEdge\backups\<时间戳>\` 自动导出原 `HKLM` Edge 策略（`.reg`）、`hosts.bak` 与 `Preferences.bak`。
