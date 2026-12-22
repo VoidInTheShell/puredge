@@ -57,22 +57,59 @@ function Download-PureEdgeFile {
         $urls = @("$CdnBase/$RelativePath", "$RawBase/$RelativePath")
     }
 
-    $lastError = $null
+    $errors = @()
     foreach ($url in $urls) {
         try {
             Write-Output "[INFO] Downloading $RelativePath from $url"
             Invoke-WebRequest -Uri $url -OutFile $DestinationPath -UseBasicParsing -TimeoutSec 30
-            if ((Test-Path $DestinationPath) -and ((Get-Item $DestinationPath).Length -gt 0)) {
-                return $true
+            if (-not (Test-Path $DestinationPath)) {
+                $errors += "$url -> file was not written to disk"
+                Write-Warning "[WARN] Download produced no file from $url; trying next source..."
+                continue
             }
+            $fileLen = (Get-Item $DestinationPath).Length
+            if ($fileLen -le 0) {
+                $errors += "$url -> empty response (0 bytes)"
+                Write-Warning "[WARN] Empty response (0 bytes) from $url; trying next source..."
+                continue
+            }
+            $head = [System.IO.File]::ReadAllText($DestinationPath, [System.Text.Encoding]::UTF8)
+            $headTrim = $head.TrimStart()
+            if (($headTrim -match "^(?i)<!DOCTYPE\s+html") -or ($headTrim -match "^(?i)<html\b")) {
+                Remove-Item -Path $DestinationPath -Force -ErrorAction SilentlyContinue
+                $errors += "$url -> received HTML instead of PowerShell script (possible captive portal or proxy block)"
+                Write-Warning "[WARN] Received HTML instead of a PowerShell script from $url (possible proxy/captive portal); trying next source..."
+                continue
+            }
+            return $true
         }
         catch {
-            $lastError = $_
-            Write-Warning "[WARN] Failed from $url : $_"
+            $errMsg = $_.Exception.Message
+            $category = "Network/Download error"
+            if ($errMsg -match "(?i)timed?\s*out") {
+                $category = "Connection timeout"
+            } elseif ($errMsg -match "(?i)could not be resolved|No such host|name resolution|DNS") {
+                $category = "DNS resolution failed"
+            } elseif ($errMsg -match "(?i)404|Not Found") {
+                $category = "HTTP 404 Not Found"
+            } elseif ($errMsg -match "(?i)403|Forbidden") {
+                $category = "HTTP 403 Forbidden (rate-limited or blocked)"
+            } elseif ($errMsg -match "(?i)SSL|TLS|certificate|secure channel") {
+                $category = "TLS/SSL handshake error"
+            }
+            $errors += "$url -> [$category] $errMsg"
+            Write-Warning "[WARN] $category from $url : $errMsg"
         }
     }
 
-    throw "Unable to download $RelativePath from any source. Last error: $lastError"
+    $altSource = if ($PreferredSource -eq "raw") { "cdn" } else { "raw" }
+    Write-Output ""
+    Write-Output "[ERROR] Failed to download $RelativePath from all remote sources:"
+    foreach ($e in $errors) {
+        Write-Output "        - $e"
+    }
+    Write-Output "[HINT]  Check your network/proxy settings, retry with '-Source $altSource', or clone the repository locally and run .\install.ps1."
+    return $false
 }
 
 Write-Output ""
@@ -81,10 +118,47 @@ Write-Output "  puredge - Microsoft Edge Anti-Cloud-Config Tool"
 Write-Output "=================================================="
 Write-Output ""
 
-# Detect local repository vs remote (irm | iex) execution
+# Validate CLI parameter combinations before doing any work
+if ($InstallGuard -and $NoGuard) {
+    Write-Output "[ERROR] Conflicting parameters: -InstallGuard and -NoGuard cannot be used together."
+    Write-Output "[HINT]  Use -InstallGuard to install the startup daemon, or -NoGuard to run once without it."
+    exit 2
+}
+if ($Status -and $Uninstall) {
+    Write-Output "[ERROR] Conflicting parameters: -Status and -Uninstall cannot be used together."
+    Write-Output "[HINT]  Run -Status for a read-only check, or -Uninstall to remove puredge."
+    exit 2
+}
+if (($GuardIntervalMinutes -lt 1) -or ($GuardIntervalMinutes -gt 1440)) {
+    Write-Output "[ERROR] Invalid parameter: -GuardIntervalMinutes must be between 1 and 1440 (got $GuardIntervalMinutes)."
+    exit 2
+}
+if ($AllowlistIds -and ($AllowlistIds.Count -gt 0)) {
+    foreach ($rawId in $AllowlistIds) {
+        if (-not $rawId) { continue }
+        foreach ($part in ($rawId -split ",")) {
+            $trimmed = $part.Trim()
+            if ($trimmed -and ($trimmed -notmatch "^[a-p]{32}$")) {
+                Write-Output "[WARN]  Ignored invalid extension ID '$trimmed' (expected 32 lowercase letters a-p)."
+            }
+        }
+    }
+}
+
+# Detect local repository vs remote (irm | iex / ScriptBlock) execution safely under StrictMode
 $ScriptPath = ""
-if ($MyInvocation -and $MyInvocation.MyCommand -and ($MyInvocation.MyCommand.PSObject.Properties["Path"])) {
-    $ScriptPath = $MyInvocation.MyCommand.Path
+try {
+    if ((Test-Path variable:PSCommandPath) -and $PSCommandPath) {
+        $ScriptPath = [string]$PSCommandPath
+    } elseif ($MyInvocation -and $MyInvocation.MyCommand) {
+        $pathProp = $MyInvocation.MyCommand.PSObject.Properties["Path"]
+        if ($pathProp -and $pathProp.Value) {
+            $ScriptPath = [string]$pathProp.Value
+        }
+    }
+}
+catch {
+    $ScriptPath = ""
 }
 $LocalEngine = ""
 if ($ScriptPath) {
@@ -96,20 +170,30 @@ if ($ScriptPath) {
 }
 
 $EnginePath = ""
+$StageDir = ""
 if ($LocalEngine) {
     Write-Output "[INFO] Running from local repository: $LocalEngine"
     $EnginePath = $LocalEngine
 } else {
     $StageDir = Join-Path $env:TEMP "puredge-setup"
     $StageScripts = Join-Path $StageDir "scripts"
-    if (-not (Test-Path $StageScripts)) {
-        New-Item -ItemType Directory -Path $StageScripts -Force | Out-Null
+    try {
+        if (-not (Test-Path $StageScripts)) {
+            New-Item -ItemType Directory -Path $StageScripts -Force | Out-Null
+        }
+    }
+    catch {
+        Write-Output "[ERROR] Unable to create staging directory '$StageScripts': $($_.Exception.Message)"
+        Write-Output "[HINT]  Check write permissions to %TEMP% ($env:TEMP) or antivirus folder protection."
+        exit 1
     }
     $EnginePath = Join-Path $StageScripts "puredge.ps1"
     $GuardPath = Join-Path $StageScripts "puredge-guard.ps1"
 
-    Download-PureEdgeFile -RelativePath "scripts/puredge.ps1" -DestinationPath $EnginePath -PreferredSource $Source | Out-Null
-    Download-PureEdgeFile -RelativePath "scripts/puredge-guard.ps1" -DestinationPath $GuardPath -PreferredSource $Source | Out-Null
+    $okEngine = Download-PureEdgeFile -RelativePath "scripts/puredge.ps1" -DestinationPath $EnginePath -PreferredSource $Source
+    if (-not $okEngine) { exit 1 }
+    $okGuard = Download-PureEdgeFile -RelativePath "scripts/puredge-guard.ps1" -DestinationPath $GuardPath -PreferredSource $Source
+    if (-not $okGuard) { exit 1 }
 }
 
 # Build pass-through arguments (Hashtable for direct splatting, Array for Start-Process)
@@ -161,10 +245,43 @@ if (-not $IsAdmin) {
     if (Get-Command "pwsh.exe" -ErrorAction SilentlyContinue) {
         $ShellExe = "pwsh.exe"
     }
-    $proc = Start-Process -FilePath $ShellExe -ArgumentList $ArgList -Verb RunAs -Wait -PassThru
-    exit $proc.ExitCode
+    $exitCode = 1
+    try {
+        $proc = Start-Process -FilePath $ShellExe -ArgumentList $ArgList -Verb RunAs -Wait -PassThru -ErrorAction Stop
+        $exitCode = $proc.ExitCode
+    }
+    catch {
+        $errMsg = $_.Exception.Message
+        $nativeCode = 0
+        if (($_.Exception.PSObject.Properties["NativeErrorCode"]) -and ($null -ne $_.Exception.NativeErrorCode)) {
+            $nativeCode = [int]$_.Exception.NativeErrorCode
+        } elseif ($_.Exception.InnerException -and ($_.Exception.InnerException.PSObject.Properties["NativeErrorCode"])) {
+            $nativeCode = [int]$_.Exception.InnerException.NativeErrorCode
+        }
+        if (($nativeCode -eq 1223) -or ($errMsg -match "(?i)cancel")) {
+            Write-Output "[ERROR] Administrator elevation (UAC) was cancelled by the user."
+            Write-Output "[HINT]  Click 'Yes' on the UAC prompt, or open PowerShell as Administrator and re-run."
+            exit 1223
+        }
+        Write-Output "[ERROR] Failed to launch elevated PowerShell ($ShellExe): $errMsg"
+        Write-Output "[HINT]  Open an Administrator PowerShell window manually and re-run the command."
+        exit 1
+    }
+    if ($Uninstall -and $StageDir -and (Test-Path $StageDir)) {
+        Remove-Item -Path $StageDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if ($exitCode -ne 0) {
+        Write-Output "[ERROR] puredge finished with exit code $exitCode. Review the messages above for details."
+    }
+    exit $exitCode
 }
 
 & $EnginePath @ForwardMap
-if (Test-Path variable:LASTEXITCODE) { exit $LASTEXITCODE }
-exit 0
+$exitCode = if (Test-Path variable:LASTEXITCODE) { $LASTEXITCODE } else { 0 }
+if ($Uninstall -and $StageDir -and (Test-Path $StageDir)) {
+    Remove-Item -Path $StageDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($exitCode -ne 0) {
+    Write-Output "[ERROR] puredge finished with exit code $exitCode. Review the messages above for details."
+}
+exit $exitCode

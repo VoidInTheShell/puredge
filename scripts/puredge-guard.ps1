@@ -8,7 +8,8 @@ param(
     [switch]$Watch,
     [int]$IntervalSeconds = 300,
     [string]$ConfigPath = "C:\ProgramData\PureEdge\config.json",
-    [switch]$PassThru
+    [switch]$PassThru,
+    [switch]$EmitSummary
 )
 
 Set-StrictMode -Version Latest
@@ -69,6 +70,13 @@ function Write-GuardLog {
 
 function Load-GuardConfig {
     param([string]$Path)
+    $defaultRollbackPath = Join-Path $InstallRoot "rollback-state.json"
+    if ($Path) {
+        $cfgParent = Split-Path -Parent $Path
+        if ($cfgParent) {
+            $defaultRollbackPath = Join-Path $cfgParent "rollback-state.json"
+        }
+    }
     $defaults = @{
         AllowlistIds               = @()
         ComponentUpdatesMode       = 2
@@ -80,6 +88,7 @@ function Load-GuardConfig {
         SkipBackgroundTaskGuard    = $false
         SkipProcessKill            = $false
         LogPath                    = $DefaultLogPath
+        RollbackStatePath          = $defaultRollbackPath
         EdgePolicyKey              = $DefaultEdgePolicyKey
         EdgeWowForcelistKey        = $DefaultEdgeWowForcelistKey
         EdgeUpdatePolicyKey        = $DefaultEdgeUpdatePolicyKey
@@ -151,6 +160,9 @@ function Load-GuardConfig {
     if (($raw.PSObject.Properties["LogPath"]) -and $raw.LogPath) {
         $defaults.LogPath = [string]$raw.LogPath
     }
+    if (($raw.PSObject.Properties["RollbackStatePath"]) -and $raw.RollbackStatePath) {
+        $defaults.RollbackStatePath = [string]$raw.RollbackStatePath
+    }
     if (($raw.PSObject.Properties["EdgePolicyKey"]) -and $raw.EdgePolicyKey) {
         $defaults.EdgePolicyKey = [string]$raw.EdgePolicyKey
     }
@@ -201,6 +213,353 @@ function Load-GuardConfig {
     return $defaults
 }
 
+function ConvertTo-CaseInsensitiveMap {
+    param($InputObj)
+    $map = New-Object System.Collections.Hashtable([System.StringComparer]::OrdinalIgnoreCase)
+    if ($null -eq $InputObj) {
+        return $map
+    }
+    if ($InputObj -is [System.Collections.IDictionary]) {
+        foreach ($k in $InputObj.Keys) {
+            $map[[string]$k] = $InputObj[$k]
+        }
+        return $map
+    }
+    if ($InputObj -is [PSCustomObject]) {
+        foreach ($p in $InputObj.PSObject.Properties) {
+            $map[[string]$p.Name] = $p.Value
+        }
+    }
+    return $map
+}
+
+function New-EmptyRollbackState {
+    return @{
+        Version        = 1
+        CreatedKeys    = @()
+        RegistryValues = (New-Object System.Collections.Hashtable([System.StringComparer]::OrdinalIgnoreCase))
+        DisabledTasks  = @()
+        Shortcuts      = (New-Object System.Collections.Hashtable([System.StringComparer]::OrdinalIgnoreCase))
+        Hosts          = $null
+        JsonRemovals   = (New-Object System.Collections.Hashtable([System.StringComparer]::OrdinalIgnoreCase))
+    }
+}
+
+function Load-RollbackState {
+    param([string]$StatePath)
+    $state = New-EmptyRollbackState
+    if ((-not $StatePath) -or (-not [System.IO.File]::Exists($StatePath))) {
+        return $state
+    }
+    try {
+        $rawText = [System.IO.File]::ReadAllText($StatePath, [System.Text.Encoding]::UTF8)
+        if (-not $rawText) { return $state }
+        $raw = $rawText | ConvertFrom-Json
+        if ((-not $raw) -or (-not ($raw -is [PSCustomObject]))) { return $state }
+        if (($raw.PSObject.Properties["CreatedKeys"]) -and ($null -ne $raw.CreatedKeys)) {
+            $state.CreatedKeys = @($raw.CreatedKeys | ForEach-Object { [string]$_ } | Where-Object { $_ })
+        }
+        if (($raw.PSObject.Properties["RegistryValues"]) -and ($null -ne $raw.RegistryValues)) {
+            $state.RegistryValues = ConvertTo-CaseInsensitiveMap -InputObj $raw.RegistryValues
+        }
+        if (($raw.PSObject.Properties["DisabledTasks"]) -and ($null -ne $raw.DisabledTasks)) {
+            $state.DisabledTasks = @($raw.DisabledTasks)
+        }
+        if (($raw.PSObject.Properties["Shortcuts"]) -and ($null -ne $raw.Shortcuts)) {
+            $state.Shortcuts = ConvertTo-CaseInsensitiveMap -InputObj $raw.Shortcuts
+        }
+        if (($raw.PSObject.Properties["Hosts"]) -and ($null -ne $raw.Hosts)) {
+            $state.Hosts = $raw.Hosts
+        }
+        if (($raw.PSObject.Properties["JsonRemovals"]) -and ($null -ne $raw.JsonRemovals)) {
+            $outer = ConvertTo-CaseInsensitiveMap -InputObj $raw.JsonRemovals
+            $normOuter = New-Object System.Collections.Hashtable([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($fp in $outer.Keys) {
+                $normOuter[$fp] = ConvertTo-CaseInsensitiveMap -InputObj $outer[$fp]
+            }
+            $state.JsonRemovals = $normOuter
+        }
+    }
+    catch {
+        # Start fresh if rollback file is corrupted
+    }
+    return $state
+}
+
+function Save-RollbackState {
+    param(
+        [hashtable]$Context,
+        [string]$LogFile
+    )
+    if ((-not $Context) -or (-not $Context.Dirty) -or (-not $Context.Path) -or (-not $Context.State)) {
+        return
+    }
+    try {
+        $parentDir = Split-Path -Parent $Context.Path
+        if ($parentDir -and (-not [System.IO.Directory]::Exists($parentDir))) {
+            New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
+        }
+        $payload = [ordered]@{
+            Version        = 1
+            CreatedKeys    = @($Context.State.CreatedKeys)
+            RegistryValues = $Context.State.RegistryValues
+            DisabledTasks  = @($Context.State.DisabledTasks)
+            Shortcuts      = $Context.State.Shortcuts
+            Hosts          = $Context.State.Hosts
+            JsonRemovals   = $Context.State.JsonRemovals
+        }
+        $jsonText = $payload | ConvertTo-Json -Depth 100
+        Write-TextFileAtomic -Path $Context.Path -Content $jsonText
+        $Context.Dirty = $false
+    }
+    catch {
+        Write-GuardLog -Message "[WARN] Failed saving rollback state to $($Context.Path): $_" -LogFile $LogFile
+    }
+}
+
+function Ensure-RollbackStateLoaded {
+    param([hashtable]$Context)
+    if ((-not $Context) -or (-not $Context.Path)) {
+        return $false
+    }
+    if (-not $Context.Loaded) {
+        $Context.State = Load-RollbackState -StatePath $Context.Path
+        $Context.Loaded = $true
+    }
+    return $true
+}
+
+function Record-CreatedRegistryKeyAncestors {
+    param(
+        [hashtable]$Context,
+        [string]$RegKeyPath
+    )
+    if ((-not $RegKeyPath) -or (-not (Ensure-RollbackStateLoaded -Context $Context))) {
+        return
+    }
+    $missing = @()
+    $cur = $RegKeyPath.TrimEnd("\")
+    while ($cur) {
+        if (($cur -match "^[A-Za-z]+:$") -or ($cur -eq "Registry::") -or ($cur -eq "Registry::HKEY_USERS") -or ($cur -eq "Registry::HKEY_LOCAL_MACHINE") -or ($cur -eq "Registry::HKEY_CURRENT_USER")) {
+            break
+        }
+        if (Test-Path -LiteralPath $cur) {
+            break
+        }
+        $missing += $cur
+        $parent = Split-Path -Parent $cur
+        if ((-not $parent) -or ($parent -eq $cur)) {
+            break
+        }
+        $cur = $parent.TrimEnd("\")
+    }
+    if ($missing.Count -eq 0) {
+        return
+    }
+    # Add from shallowest to deepest
+    [array]::Reverse($missing)
+    foreach ($mk in $missing) {
+        $already = $false
+        foreach ($ek in $Context.State.CreatedKeys) {
+            if ([string]::Equals([string]$ek, $mk, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $already = $true
+                break
+            }
+        }
+        if (-not $already) {
+            $Context.State.CreatedKeys += $mk
+            $Context.Dirty = $true
+        }
+    }
+}
+
+function Record-RegistryValueBaseline {
+    param(
+        [hashtable]$Context,
+        [string]$RegKeyPath,
+        [string]$ValueName
+    )
+    if ((-not $RegKeyPath) -or ($null -eq $ValueName) -or (-not (Ensure-RollbackStateLoaded -Context $Context))) {
+        return
+    }
+    $normKeyPath = $RegKeyPath.TrimEnd("\")
+    $entryKey = "$normKeyPath||$ValueName"
+    if ($Context.State.RegistryValues.ContainsKey($entryKey)) {
+        return
+    }
+
+    $rk = $null
+    try {
+        if (Test-Path -LiteralPath $normKeyPath) {
+            $rk = Get-Item -LiteralPath $normKeyPath -ErrorAction SilentlyContinue
+        }
+        $matchedName = $null
+        if ($rk) {
+            foreach ($vn in $rk.GetValueNames()) {
+                if ([string]::Equals($vn, $ValueName, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $matchedName = $vn
+                    break
+                }
+            }
+        }
+        if ($null -ne $matchedName) {
+            $kind = $rk.GetValueKind($matchedName).ToString()
+            $rawVal = $rk.GetValue($matchedName, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $storedVal = $rawVal
+            if ($kind -eq "Binary") {
+                if ($rawVal -is [byte[]]) {
+                    $storedVal = [Convert]::ToBase64String($rawVal)
+                } else {
+                    $storedVal = ""
+                }
+            } elseif ($kind -eq "MultiString") {
+                $storedVal = @($rawVal | ForEach-Object { [string]$_ })
+            } elseif ($kind -eq "DWord") {
+                $storedVal = [int]$rawVal
+            } elseif ($kind -eq "QWord") {
+                $storedVal = [long]$rawVal
+            } else {
+                $storedVal = [string]$rawVal
+            }
+            $Context.State.RegistryValues[$entryKey] = [ordered]@{
+                KeyPath = $normKeyPath
+                Name    = $matchedName
+                Existed = $true
+                Kind    = $kind
+                Value   = $storedVal
+            }
+        } else {
+            $Context.State.RegistryValues[$entryKey] = [ordered]@{
+                KeyPath = $normKeyPath
+                Name    = $ValueName
+                Existed = $false
+            }
+        }
+        $Context.Dirty = $true
+    }
+    catch {
+        # Best effort baseline capture
+    }
+    finally {
+        if ($rk) {
+            try { $rk.Close() } catch {}
+        }
+    }
+}
+
+function Record-DisabledScheduledTask {
+    param(
+        [hashtable]$Context,
+        [string]$TaskPath,
+        [string]$TaskName
+    )
+    if ((-not $TaskName) -or (-not (Ensure-RollbackStateLoaded -Context $Context))) {
+        return
+    }
+    $sig = "$TaskPath$TaskName"
+    foreach ($existing in $Context.State.DisabledTasks) {
+        if ($existing) {
+            $ePath = if ($existing -is [System.Collections.IDictionary]) { [string]$existing["TaskPath"] } else { [string]$existing.TaskPath }
+            $eName = if ($existing -is [System.Collections.IDictionary]) { [string]$existing["TaskName"] } else { [string]$existing.TaskName }
+            if ([string]::Equals("$ePath$eName", $sig, [System.StringComparison]::OrdinalIgnoreCase)) {
+                return
+            }
+        }
+    }
+    $Context.State.DisabledTasks += [ordered]@{
+        TaskPath = $TaskPath
+        TaskName = $TaskName
+    }
+    $Context.Dirty = $true
+}
+
+function Record-ShortcutBaseline {
+    param(
+        [hashtable]$Context,
+        [string]$ShortcutPath,
+        [string]$OriginalArguments
+    )
+    if ((-not $ShortcutPath) -or (-not (Ensure-RollbackStateLoaded -Context $Context))) {
+        return
+    }
+    $fullPath = [System.IO.Path]::GetFullPath($ShortcutPath)
+    if ($Context.State.Shortcuts.ContainsKey($fullPath)) {
+        return
+    }
+    $Context.State.Shortcuts[$fullPath] = [ordered]@{
+        Path              = $fullPath
+        OriginalArguments = [string]$OriginalArguments
+    }
+    $Context.Dirty = $true
+}
+
+function Record-HostsBaseline {
+    param(
+        [hashtable]$Context,
+        [bool]$Existed,
+        [bool]$AddedLeadingBlankLine
+    )
+    if (-not (Ensure-RollbackStateLoaded -Context $Context)) {
+        return
+    }
+    if ($null -ne $Context.State.Hosts) {
+        return
+    }
+    $Context.State.Hosts = [ordered]@{
+        Existed               = $Existed
+        ManagedByMarker       = $true
+        AddedLeadingBlankLine = $AddedLeadingBlankLine
+    }
+    $Context.Dirty = $true
+}
+
+function Record-JsonRemoval {
+    param(
+        [hashtable]$Context,
+        [string]$FilePath,
+        [string]$Section,
+        [string]$KeyName,
+        $Value
+    )
+    if ((-not $FilePath) -or (-not $KeyName) -or (-not (Ensure-RollbackStateLoaded -Context $Context))) {
+        return
+    }
+    $fullPath = [System.IO.Path]::GetFullPath($FilePath)
+    if (-not $Context.State.JsonRemovals.ContainsKey($fullPath)) {
+        $Context.State.JsonRemovals[$fullPath] = New-Object System.Collections.Hashtable([System.StringComparer]::OrdinalIgnoreCase)
+    }
+    $fileMap = $Context.State.JsonRemovals[$fullPath]
+    $keyId = if ($Section) { "$Section.$KeyName" } else { $KeyName }
+    if ($fileMap.ContainsKey($keyId)) {
+        return
+    }
+    try {
+        $wrappedJson = ([ordered]@{ v = $Value } | ConvertTo-Json -Depth 100 -Compress)
+        $fileMap[$keyId] = [ordered]@{
+            Section   = $Section
+            Key       = $KeyName
+            ValueJson = $wrappedJson
+        }
+        $Context.Dirty = $true
+    }
+    catch {
+        # Best effort JSON value capture
+    }
+}
+
+function Add-GuardWarning {
+    param(
+        [hashtable]$SummaryOut,
+        [string]$Message,
+        [string]$LogFile
+    )
+    Write-GuardLog -Message $Message -LogFile $LogFile
+    if ($null -ne $SummaryOut) {
+        $SummaryOut.WarningCount = [int]$SummaryOut.WarningCount + 1
+        $SummaryOut.Warnings += $Message
+    }
+}
+
 function Set-DWordPolicyIfDrifted {
     param(
         [string]$RegKeyPath,
@@ -209,12 +568,23 @@ function Set-DWordPolicyIfDrifted {
         [string]$LogLabel,
         [string]$LogFile,
         [object]$CurrentProps = $null,
-        [bool]$KeyExistsKnown = $false
+        [bool]$KeyExistsKnown = $false,
+        [hashtable]$RollbackContext = $null,
+        [hashtable]$SummaryOut = $null
     )
     $props = $CurrentProps
     if (-not $KeyExistsKnown) {
         if (-not (Test-Path $RegKeyPath)) {
-            New-Item -Path $RegKeyPath -Force | Out-Null
+            if ($RollbackContext) {
+                Record-CreatedRegistryKeyAncestors -Context $RollbackContext -RegKeyPath $RegKeyPath
+            }
+            try {
+                New-Item -Path $RegKeyPath -Force -ErrorAction Stop | Out-Null
+            }
+            catch {
+                Add-GuardWarning -SummaryOut $SummaryOut -Message "[ERROR] Failed to create registry key $RegKeyPath (Access Denied or protected by security software): $($_.Exception.Message)" -LogFile $LogFile
+                return 0
+            }
             $props = $null
         } elseif ($null -eq $props) {
             $props = Get-ItemProperty -Path $RegKeyPath -ErrorAction SilentlyContinue
@@ -228,9 +598,18 @@ function Set-DWordPolicyIfDrifted {
         }
     }
     if ($needsSet) {
-        New-ItemProperty -Path $RegKeyPath -Name $ValueName -Value $TargetValue -PropertyType DWord -Force | Out-Null
-        Write-GuardLog -Message "[DRIFT] Restored policy $LogLabel=$TargetValue" -LogFile $LogFile
-        return 1
+        if ($RollbackContext) {
+            Record-RegistryValueBaseline -Context $RollbackContext -RegKeyPath $RegKeyPath -ValueName $ValueName
+        }
+        try {
+            New-ItemProperty -Path $RegKeyPath -Name $ValueName -Value $TargetValue -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+            Write-GuardLog -Message "[DRIFT] Restored policy $LogLabel=$TargetValue" -LogFile $LogFile
+            return 1
+        }
+        catch {
+            Add-GuardWarning -SummaryOut $SummaryOut -Message "[ERROR] Failed to write policy $LogLabel=$TargetValue at $RegKeyPath (check Administrator privileges or registry protection): $($_.Exception.Message)" -LogFile $LogFile
+            return 0
+        }
     }
     return 0
 }
@@ -358,7 +737,10 @@ function Remove-PopulatedDirectory {
 }
 
 function Invoke-GuardPass {
-    param([hashtable]$Config)
+    param(
+        [hashtable]$Config,
+        [hashtable]$SummaryOut = $null
+    )
 
     $logFile = $Config.LogPath
     $edgePolicyKey = $Config.EdgePolicyKey
@@ -381,6 +763,19 @@ function Invoke-GuardPass {
     $skipProcessKill = [bool]$Config.SkipProcessKill
 
     $driftCount = 0
+    $rollbackStatePath = if ($Config.ContainsKey("RollbackStatePath") -and $Config.RollbackStatePath) {
+        [string]$Config.RollbackStatePath
+    } elseif ($logFile) {
+        Join-Path (Split-Path -Parent $logFile) "rollback-state.json"
+    } else {
+        Join-Path $InstallRoot "rollback-state.json"
+    }
+    $rbCtx = @{
+        Path   = $rollbackStatePath
+        Loaded = $false
+        Dirty  = $false
+        State  = $null
+    }
 
     # -----------------------------------------------------------------------
     # 1. Enforce Edge, EdgeUpdate & Legacy Prelaunch registry policies
@@ -476,9 +871,15 @@ function Invoke-GuardPass {
     }
 
     if (-not (Test-Path $edgePolicyKey)) {
-        New-Item -Path $edgePolicyKey -Force | Out-Null
-        $driftCount++
-        Write-GuardLog -Message "[DRIFT] Recreated missing key $edgePolicyKey" -LogFile $logFile
+        Record-CreatedRegistryKeyAncestors -Context $rbCtx -RegKeyPath $edgePolicyKey
+        try {
+            New-Item -Path $edgePolicyKey -Force -ErrorAction Stop | Out-Null
+            $driftCount++
+            Write-GuardLog -Message "[DRIFT] Recreated missing key $edgePolicyKey" -LogFile $logFile
+        }
+        catch {
+            Add-GuardWarning -SummaryOut $SummaryOut -Message "[ERROR] Failed to create Edge policy key $edgePolicyKey (Access Denied or registry protection): $($_.Exception.Message)" -LogFile $logFile
+        }
     }
 
     $currentProps = Get-ItemProperty -Path $edgePolicyKey -ErrorAction SilentlyContinue
@@ -492,9 +893,15 @@ function Invoke-GuardPass {
             }
         }
         if ($needsSet) {
-            New-ItemProperty -Path $edgePolicyKey -Name $name -Value $targetVal -PropertyType DWord -Force | Out-Null
-            $driftCount++
-            Write-GuardLog -Message "[DRIFT] Restored policy $name=$targetVal" -LogFile $logFile
+            Record-RegistryValueBaseline -Context $rbCtx -RegKeyPath $edgePolicyKey -ValueName $name
+            try {
+                New-ItemProperty -Path $edgePolicyKey -Name $name -Value $targetVal -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+                $driftCount++
+                Write-GuardLog -Message "[DRIFT] Restored policy $name=$targetVal" -LogFile $logFile
+            }
+            catch {
+                Add-GuardWarning -SummaryOut $SummaryOut -Message "[ERROR] Failed to write Edge policy $name=$targetVal (check Administrator privileges or registry protection): $($_.Exception.Message)" -LogFile $logFile
+            }
         }
     }
 
@@ -505,7 +912,13 @@ function Invoke-GuardPass {
         "CreateDesktopShortcut{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}" = 0
     }
     if (-not (Test-Path $edgeUpdatePolicyKey)) {
-        New-Item -Path $edgeUpdatePolicyKey -Force | Out-Null
+        Record-CreatedRegistryKeyAncestors -Context $rbCtx -RegKeyPath $edgeUpdatePolicyKey
+        try {
+            New-Item -Path $edgeUpdatePolicyKey -Force -ErrorAction Stop | Out-Null
+        }
+        catch {
+            Add-GuardWarning -SummaryOut $SummaryOut -Message "[ERROR] Failed to create EdgeUpdate policy key $edgeUpdatePolicyKey : $($_.Exception.Message)" -LogFile $logFile
+        }
         $euCurrentProps = $null
     } else {
         $euCurrentProps = Get-ItemProperty -Path $edgeUpdatePolicyKey -ErrorAction SilentlyContinue
@@ -518,7 +931,9 @@ function Invoke-GuardPass {
             -LogLabel "EdgeUpdate.$euName" `
             -LogFile $logFile `
             -CurrentProps $euCurrentProps `
-            -KeyExistsKnown $true
+            -KeyExistsKnown $true `
+            -RollbackContext $rbCtx `
+            -SummaryOut $SummaryOut
     }
 
     # Enforce Legacy/OS Edge Prelaunch & Tab Preloader blocks unless KeepStartupBoost
@@ -528,13 +943,17 @@ function Invoke-GuardPass {
             -ValueName "AllowPrelaunch" `
             -TargetValue 0 `
             -LogLabel "MicrosoftEdge.Main.AllowPrelaunch" `
-            -LogFile $logFile
+            -LogFile $logFile `
+            -RollbackContext $rbCtx `
+            -SummaryOut $SummaryOut
         $driftCount += Set-DWordPolicyIfDrifted `
             -RegKeyPath (Join-Path $legacyEdgePolicyKey "TabPreloader") `
             -ValueName "AllowTabPreloading" `
             -TargetValue 0 `
             -LogLabel "MicrosoftEdge.TabPreloader.AllowTabPreloading" `
-            -LogFile $logFile
+            -LogFile $logFile `
+            -RollbackContext $rbCtx `
+            -SummaryOut $SummaryOut
     }
 
     # Clear cached ECS state in EdgeUpdate (both WOW6432 and 64-bit) if regenerated
@@ -548,6 +967,7 @@ function Invoke-GuardPass {
         $stateProps = Get-ItemProperty -Path $stKey -ErrorAction SilentlyContinue
         foreach ($prop in @("LastECSETag", "ECSExpiryConfig", "ECSExpiryTime")) {
             if ($stateProps -and ($stateProps.PSObject.Properties[$prop])) {
+                Record-RegistryValueBaseline -Context $rbCtx -RegKeyPath $stKey -ValueName $prop
                 Remove-ItemProperty -Path $stKey -Name $prop -ErrorAction SilentlyContinue
                 $driftCount++
                 Write-GuardLog -Message "[DRIFT] Cleared EdgeUpdate ECS cache property: $prop ($stKey)" -LogFile $logFile
@@ -561,7 +981,8 @@ function Invoke-GuardPass {
         $isMedium = ($csRoot -like "*ClientStateMedium")
         $subKeys = @(Get-ChildItem -Path $csRoot -ErrorAction SilentlyContinue)
         foreach ($sk in $subKeys) {
-            $skProps = Get-ItemProperty -Path $sk.PSPath -ErrorAction SilentlyContinue
+            $skPath = Join-Path $csRoot $sk.PSChildName
+            $skProps = Get-ItemProperty -Path $skPath -ErrorAction SilentlyContinue
             $uProp = if ($skProps) { $skProps.PSObject.Properties["usagestats"] } else { $null }
             $needsZero = $false
             if ($uProp) {
@@ -572,7 +993,8 @@ function Invoke-GuardPass {
                 $needsZero = $true
             }
             if ($needsZero) {
-                New-ItemProperty -Path $sk.PSPath -Name "usagestats" -Value 0 -PropertyType DWord -Force | Out-Null
+                Record-RegistryValueBaseline -Context $rbCtx -RegKeyPath $skPath -ValueName "usagestats"
+                New-ItemProperty -Path $skPath -Name "usagestats" -Value 0 -PropertyType DWord -Force | Out-Null
                 $driftCount++
                 Write-GuardLog -Message "[DRIFT] Disabled EdgeUpdate background telemetry usagestats=0 on $($sk.PSChildName)" -LogFile $logFile
             }
@@ -584,6 +1006,7 @@ function Invoke-GuardPass {
     if ($allowIds.Count -gt 0) {
         $allowKey = Join-Path $edgePolicyKey "ExtensionInstallAllowlist"
         if (-not (Test-Path $allowKey)) {
+            Record-CreatedRegistryKeyAncestors -Context $rbCtx -RegKeyPath $allowKey
             New-Item -Path $allowKey -Force | Out-Null
         }
         $existingAllow = @()
@@ -604,6 +1027,7 @@ function Invoke-GuardPass {
                     $nextIdx++
                 }
                 $slotName = $nextIdx.ToString()
+                Record-RegistryValueBaseline -Context $rbCtx -RegKeyPath $allowKey -ValueName $slotName
                 New-ItemProperty -Path $allowKey -Name $slotName -Value $extId -PropertyType String -Force | Out-Null
                 $existingNames += $slotName
                 $existingAllow += $extId
@@ -635,6 +1059,7 @@ function Invoke-GuardPass {
                     }
                 }
                 if ($matched) {
+                    Record-RegistryValueBaseline -Context $rbCtx -RegKeyPath $flKey -ValueName $p.Name
                     Remove-ItemProperty -Path $flKey -Name $p.Name -ErrorAction SilentlyContinue
                     $removedAny = $true
                     $driftCount++
@@ -692,6 +1117,7 @@ function Invoke-GuardPass {
                     )
                 )
                 if ($isAutoLaunch) {
+                    Record-RegistryValueBaseline -Context $rbCtx -RegKeyPath $rk -ValueName $p.Name
                     Remove-ItemProperty -Path $rk -Name $p.Name -ErrorAction SilentlyContinue
                     $driftCount++
                     Write-GuardLog -Message "[DRIFT] Removed stealth Edge auto-launch Run entry: $($p.Name) from $rk" -LogFile $logFile
@@ -718,6 +1144,7 @@ function Invoke-GuardPass {
                     }
                 }
                 if ($isStealthTask) {
+                    Record-DisabledScheduledTask -Context $rbCtx -TaskPath $t.TaskPath -TaskName $t.TaskName
                     Disable-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName -ErrorAction SilentlyContinue | Out-Null
                     $driftCount++
                     Write-GuardLog -Message "[DRIFT] Disabled stealth Edge scheduled task: $($t.TaskPath)$($t.TaskName)" -LogFile $logFile
@@ -910,7 +1337,11 @@ function Invoke-GuardPass {
         }
 
         # Clean Local State, spare telemetry PMA, profile ad/shopping DBs & Preferences ONLY when Edge is stopped
-        if (-not $edgeRunning) {
+        if ($edgeRunning) {
+            if ($null -ne $SummaryOut) {
+                $SummaryOut.DeferredEdgeRunningCount = [int]$SummaryOut.DeferredEdgeRunningCount + 1
+            }
+        } else {
             $sparePma = [System.IO.Path]::Combine($ud, "BrowserMetrics-spare.pma")
             if ([System.IO.File]::Exists($sparePma)) {
                 try {
@@ -943,6 +1374,7 @@ function Invoke-GuardPass {
                             $lsModified = $false
                             foreach ($lsKey in $localStateCloudKeys) {
                                 if ($lsObj.PSObject.Properties[$lsKey]) {
+                                    Record-JsonRemoval -Context $rbCtx -FilePath $localStatePath -Section "" -KeyName $lsKey -Value $lsObj.PSObject.Properties[$lsKey].Value
                                     $lsObj.PSObject.Properties.Remove($lsKey)
                                     $lsModified = $true
                                 }
@@ -1005,11 +1437,13 @@ function Invoke-GuardPass {
                     $modified = $false
                     foreach ($pKey in @("entsec_defaults_protection", "edge_ux_config", "nurturing", "edge_nurturing", "ad_platform")) {
                         if ($prefsObj.PSObject.Properties[$pKey]) {
+                            Record-JsonRemoval -Context $rbCtx -FilePath $prefsPath -Section "" -KeyName $pKey -Value $prefsObj.PSObject.Properties[$pKey].Value
                             $prefsObj.PSObject.Properties.Remove($pKey)
                             $modified = $true
                         }
                     }
                     if (($prefsObj.PSObject.Properties["extensions"]) -and ($prefsObj.extensions -is [PSCustomObject]) -and ($prefsObj.extensions.PSObject.Properties["blocked_low_trust_policy_installs"])) {
+                        Record-JsonRemoval -Context $rbCtx -FilePath $prefsPath -Section "extensions" -KeyName "blocked_low_trust_policy_installs" -Value $prefsObj.extensions.PSObject.Properties["blocked_low_trust_policy_installs"].Value
                         $prefsObj.extensions.PSObject.Properties.Remove("blocked_low_trust_policy_installs")
                         $modified = $true
                     }
@@ -1095,11 +1529,14 @@ function Invoke-GuardPass {
                     }
                 }
 
+                $hostsExistedBefore = [System.IO.File]::Exists($hostsFilePath)
                 $outLines = @()
+                $addedLeadingBlank = $false
                 if ($keptLines.Count -gt 0) {
                     $outLines += $keptLines
                     if ($outLines[$outLines.Count - 1].Trim() -ne "") {
                         $outLines += ""
+                        $addedLeadingBlank = $true
                     }
                 }
                 if ($entriesToAdd.Count -gt 0) {
@@ -1108,6 +1545,14 @@ function Invoke-GuardPass {
                     $outLines += $HostsMarkerEnd
                 }
 
+                Record-HostsBaseline -Context $rbCtx -Existed $hostsExistedBefore -AddedLeadingBlankLine $addedLeadingBlank
+                if ([System.IO.File]::Exists($hostsFilePath)) {
+                    $attrs = [System.IO.File]::GetAttributes($hostsFilePath)
+                    if (($attrs -band [System.IO.FileAttributes]::ReadOnly) -ne 0) {
+                        [System.IO.File]::SetAttributes($hostsFilePath, ($attrs -band (-bnot [System.IO.FileAttributes]::ReadOnly)))
+                        Write-GuardLog -Message "[INFO] Cleared ReadOnly attribute on $hostsFilePath before update" -LogFile $logFile
+                    }
+                }
                 [System.IO.File]::WriteAllLines($hostsFilePath, [string[]]$outLines, (New-Object System.Text.UTF8Encoding($false)))
                 if (-not $skipFlushDns) {
                     & ipconfig.exe /flushdns 2>$null | Out-Null
@@ -1116,7 +1561,14 @@ function Invoke-GuardPass {
                 Write-GuardLog -Message ("[DRIFT] Restored hosts entries: " + ($missingHosts -join ", ")) -LogFile $logFile
             }
             catch {
-                Write-GuardLog -Message "[WARN] Failed updating hosts file at $hostsFilePath : $_" -LogFile $logFile
+                $hErr = $_.Exception.Message
+                if ($_.Exception -is [System.UnauthorizedAccessException]) {
+                    Add-GuardWarning -SummaryOut $SummaryOut -Message "[WARN] Cannot modify hosts file ($hostsFilePath): Access Denied (often caused by antivirus hosts protection). Use -SkipHosts to bypass." -LogFile $logFile
+                } elseif ($_.Exception -is [System.IO.IOException]) {
+                    Add-GuardWarning -SummaryOut $SummaryOut -Message "[WARN] Cannot modify hosts file ($hostsFilePath): File is locked by another process ($hErr). Will retry." -LogFile $logFile
+                } else {
+                    Add-GuardWarning -SummaryOut $SummaryOut -Message "[WARN] Failed updating hosts file at $hostsFilePath : $hErr" -LogFile $logFile
+                }
             }
         }
     }
@@ -1152,7 +1604,13 @@ function Invoke-GuardPass {
                             continue
                         }
                         if ($null -eq $wsh) {
-                            $wsh = New-Object -ComObject WScript.Shell
+                            try {
+                                $wsh = New-Object -ComObject WScript.Shell
+                            }
+                            catch {
+                                Add-GuardWarning -SummaryOut $SummaryOut -Message "[WARN] WScript.Shell COM unavailable; skipped Edge shortcut hardening ($($_.Exception.Message))." -LogFile $logFile
+                                break
+                            }
                         }
                         $sc = $wsh.CreateShortcut($lnkPath)
                         if ($sc.TargetPath -and ($sc.TargetPath -like "*\msedge.exe")) {
@@ -1182,6 +1640,7 @@ function Invoke-GuardPass {
                                 }
                             }
 
+                            Record-ShortcutBaseline -Context $rbCtx -ShortcutPath $lnkPath -OriginalArguments ([string]$curArgs)
                             $sc.Arguments = $newArgs
                             $sc.Save()
                             $driftCount++
@@ -1189,7 +1648,7 @@ function Invoke-GuardPass {
                         }
                     }
                     catch {
-                        # Ignore unreadable shortcuts
+                        Add-GuardWarning -SummaryOut $SummaryOut -Message "[WARN] Could not update Edge shortcut $lnkPath : $($_.Exception.Message)" -LogFile $logFile
                     }
                 }
             }
@@ -1202,6 +1661,10 @@ function Invoke-GuardPass {
                 [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($wsh)
             }
         }
+    }
+
+    if ($rbCtx.Dirty) {
+        Save-RollbackState -Context $rbCtx -LogFile $logFile
     }
 
     if ($driftCount -gt 0) {
@@ -1222,7 +1685,32 @@ if ($MyInvocation.InvocationName -ne '.') {
             Start-Sleep -Seconds $IntervalSeconds
         }
     } else {
-        $repaired = Invoke-GuardPass -Config $cfg
+        $summaryObj = $null
+        if ($EmitSummary) {
+            $summaryObj = @{
+                WarningCount             = 0
+                DeferredEdgeRunningCount = 0
+                Warnings                 = @()
+            }
+        }
+        $repaired = Invoke-GuardPass -Config $cfg -SummaryOut $summaryObj
+        if ($EmitSummary) {
+            foreach ($w in $summaryObj.Warnings) {
+                Write-Output $w
+            }
+            if (($repaired -eq 0) -and ($summaryObj.WarningCount -eq 0) -and ($summaryObj.DeferredEdgeRunningCount -eq 0)) {
+                Write-Output "[OK] Already hardened: 0 drift detected (all policies, hosts, shortcuts, and caches are already in the desired state)."
+            } elseif (($repaired -eq 0) -and ($summaryObj.DeferredEdgeRunningCount -gt 0) -and ($summaryObj.WarningCount -eq 0)) {
+                Write-Output "[INFO] Policies, hosts, and shortcuts are already hardened (0 drift); Edge is running so profile/Local State cleanup was deferred (close Edge or re-run with -CloseEdge)."
+            } elseif (($repaired -gt 0) -and ($summaryObj.DeferredEdgeRunningCount -gt 0)) {
+                Write-Output "[OK] Applied $repaired hardening item(s). Edge is running, so profile/Local State cleanup was deferred until Edge exits (or re-run with -CloseEdge)."
+            } elseif ($repaired -gt 0) {
+                Write-Output "[OK] Applied $repaired hardening item(s)."
+            }
+            if ($summaryObj.WarningCount -gt 0) {
+                Write-Output "[WARN] Enforcement finished with $($summaryObj.WarningCount) warning(s). Check $($cfg.LogPath) for details."
+            }
+        }
         if ($PassThru) {
             Write-Output $repaired
         }

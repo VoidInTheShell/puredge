@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0EA5E9?style=flat-square" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/Shell-PowerShell%205.1%20%2F%207+-334155?style=flat-square" alt="PowerShell 5.1 and 7+">
   <img src="https://img.shields.io/badge/Policies-64%20Edge%20%2B%205%20System-0EA5E9?style=flat-square" alt="64 Edge Policies plus 5 System and Updater Policies">
-  <img src="https://img.shields.io/badge/Tests-17%2F17%20PS5.1%20%26%20PS7-10B981?style=flat-square" alt="17 Automated Tests Passing on PowerShell 5.1 and 7">
+  <img src="https://img.shields.io/badge/Tests-19%2F19%20PS5.1%20%26%20PS7-10B981?style=flat-square" alt="19 Automated Tests Passing on PowerShell 5.1 and 7">
 </p>
 
 **puredge** 是一整套面向 Windows 平台的 **Microsoft Edge 环境纯净化与长效守护工具**。通过一条命令写入 64 条官方 Edge 策略与 5 条系统/更新器策略、手术式清空 30+ MB 静默下发的云控与广告注入脚本、清剿关闭浏览器后的后台驻留与遥测进程，并可选启用零常驻内存的开机守护进程（`PureEdgeGuard`），把失控臃肿的 Edge 还原为“纯净、克制、关窗即彻底退出”的现代浏览器——同时**刻意保留扩展商店、主程序安全更新、密码/书签/同步、Web Push 与 DRM**。
@@ -113,7 +113,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr
 | `-KeepSidebar` | 保留 Edge 侧边栏与 Drop（不清理 `Edge Sidebar` 与 `EdgeHubAppUsage`） |
 | `-KeepCopilot` | 保留 Copilot 与本地 AI 模型策略（不清理 `EdgeOptimizationGuideModelsManifest`） |
 | `-SkipHosts` / `-SkipShortcuts` | 跳过修改 `hosts` 或跳过为快捷方式写入 `--disable-features` |
-| `-Status` / `-Uninstall` | 只读体检当前状态，或一键彻底卸载并恢复默认行为 |
+| `-Status` / `-Uninstall` | 只读体检当前状态，或一键停止守护并依据 `rollback-state.json` 精准还原全部注册表、`hosts`、快捷方式、计划任务与配置键值 |
 | `-NonInteractive` | 静默模式，跳过所有交互确认 |
 
 ```powershell
@@ -124,11 +124,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\PureEdge\pure
 
 ---
 
-## 自动化测试与双引擎验证（17/17 通过）
+## 自动化测试与双引擎验证（19/19 通过）
 
-内置零依赖全隔离测试套件 [tests/Run-Tests.ps1](./tests/Run-Tests.ps1)，全程仅操作临时目录与 `HKCU:\Software\PureEdgeTest_*`，**零改动本机真实策略、`hosts`、Edge 数据与进程**，在 PowerShell 7.6 与 Windows PowerShell 5.1 下均 **17/17 全部通过、0 残留、0 非 ASCII 字节**：
+内置零依赖全隔离测试套件 [tests/Run-Tests.ps1](./tests/Run-Tests.ps1)，全程仅操作临时目录与 `HKCU:\Software\PureEdgeTest_*`，**零改动本机真实策略、`hosts`、Edge 数据与进程**，在 PowerShell 7.6 与 Windows PowerShell 5.1 下均 **19/19 全部通过、0 残留、0 非 ASCII 字节**：
 
-- **Suites A–C（A1–A8, B1–B3, C1–C2）**：多 Profile 扩展识别、64+5 策略全量校验、`ExtensionInstallForcelist` 手术剔除、30+ MB 静默脚本与 Profile 广告库清理、9 域名 `hosts` 精准屏蔽、`-Keep*` 热切换、Edge 运行期 + 退出期联动、真实 `-Watch` 3 波攻击中和、0 漂移幂等性、`-Status` / `-Uninstall` 闭环及双引擎语法校验。
+- **Suites A–C（A1–A8, B1–B3, C1–C4）**：多 Profile 扩展识别、64+5 策略全量校验、`ExtensionInstallForcelist` 手术剔除、30+ MB 静默脚本与 Profile 广告库清理、9 域名 `hosts` 精准屏蔽、`-Keep*` 热切换、Edge 运行期 + 退出期联动、真实 `-Watch` 3 波攻击中和、0 漂移幂等性、`-Status`、全量精准回滚（含原有策略值、`Allowlist`/`Forcelist`、`ClientState`/`Run` 键、`hosts`、快捷方式原参数与 `Local State`/`Preferences` 键值无损恢复）、`irm | iex` StrictMode 安全/分类错误提示/已加固与已清理状态提示/只读 `hosts` 容错，以及双引擎语法校验。
 - **Suites D–G（D1, E1–E2, F1, G1）**：Chrome/Firefox 与诱饵快捷方式/无关策略/核心用户数据 **100% 零误伤**、`REG_SZ` 类型漂移修复、`128 B` vs `129 B` 精确边界、畸形 JSON 容错、512 KB 日志轮转、部分独占锁定目录恢复、**5 轮连续混合复发对抗**，以及 **112–152 ms 空闲 0 写入性能基准**。
 
 ```powershell
@@ -140,9 +140,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1     # 
 
 ## 备份与回滚
 
-- **自动备份**：每次执行均在 `C:\ProgramData\PureEdge\backups\<时间戳>\` 自动保存原 `HKLM` Edge / EdgeUpdate / Legacy 策略（`.reg`）、`hosts.bak`、`Preferences.bak` 与 `Local_State.bak`。
+- **自动备份**：每次执行均在 `C:\ProgramData\PureEdge\backups\<时间戳>\` 自动保存原 `HKLM` Edge / EdgeUpdate / `ClientState` / Legacy 策略（`.reg`）、`hosts.bak`、`Preferences.bak` 与 `Local_State.bak`。
 - **效果验证**：执行后打开 Edge 访问 `edge://policy` 确认 64 条 Edge 策略生效，访问 `edge://extensions` 确认扩展正常；关闭所有 Edge 窗口后打开任务管理器，确认无 `msedge.exe` 或 `platform_experiences_helper.exe` 残留。
-- **一键恢复**：运行带 `-Uninstall` 参数的命令即可移除全部组策略、守护任务、`hosts` 块与快捷方式参数，且完整保留 `backups/` 目录与无关用户策略。
+- **一键精准回滚**：puredge 会在首次改动任何注册表项、快捷方式、`hosts`、计划任务或 `Local State`/`Preferences` 键值前记录基线至 `rollback-state.json`（空闲 0 漂移巡检零读写）。运行 `-Uninstall` 会自动停止运行中的守护进程、注销任务并清理空文件夹，按基线精准还原原有策略值与类型、清除 puredge 新增的 `Allowlist`/空键、恢复被清理的 `Forcelist`/`ClientState`/`Run` 键、计划任务、`hosts`、快捷方式原参数以及（Edge 关闭状态下）`Local State`/`Preferences` 键值（不覆盖安装后用户的其他设置），同时完整保留 `backups/` 目录；瞬态下载的组件/遥测缓存目录由 Edge 重开后按需自动重新拉取。
 
 ---
 

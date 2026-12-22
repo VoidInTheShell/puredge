@@ -1336,19 +1336,10 @@ Invoke-TestCase -Suite "C" -Name "C1: Idempotent second pass (0 drift), -Status 
         -UsersRoot $sb.UsersRoot `
         -SystemShortcutRoots $sb.SystemShortcutRoots | Out-Null
 
-    $epAfter = Get-ItemProperty -Path $sb.EdgePolicyKey -ErrorAction SilentlyContinue
-    Assert-True (-not ($epAfter -and ($epAfter.PSObject.Properties["ExperimentationAndConfigurationServiceControl"]))) "ECS policy must be removed on uninstall"
-    Assert-True (-not ($epAfter -and ($epAfter.PSObject.Properties["EdgeShoppingAssistantEnabled"]))) "Shopping policy must be removed on uninstall"
-    Assert-True (-not ($epAfter -and ($epAfter.PSObject.Properties["StartupBoostEnabled"]))) "StartupBoost policy must be removed on uninstall"
-    Assert-True (-not ($epAfter -and ($epAfter.PSObject.Properties["HubsSidebarEnabled"]))) "Sidebar policy must be removed on uninstall"
-    Assert-True (-not ($epAfter -and ($epAfter.PSObject.Properties["GenAILocalFoundationalModelSettings"]))) "GenAI policy must be removed on uninstall"
-
-    $euAfter = Get-ItemProperty -Path $sb.EdgeUpdatePolicyKey -ErrorAction SilentlyContinue
-    Assert-True (-not ($euAfter -and ($euAfter.PSObject.Properties["UpdaterExperimentationAndConfigurationServiceControl"]))) "EdgeUpdate ECS policy must be removed on uninstall"
-    Assert-True (-not ($euAfter -and ($euAfter.PSObject.Properties["CreateDesktopShortcutDefault"]))) "EdgeUpdate shortcut policy must be removed on uninstall"
-
-    $lmAfter = Get-ItemProperty -Path (Join-Path $sb.LegacyEdgePolicyKey "Main") -ErrorAction SilentlyContinue
-    Assert-True (-not ($lmAfter -and ($lmAfter.PSObject.Properties["AllowPrelaunch"]))) "AllowPrelaunch must be removed on uninstall"
+    Assert-True (-not (Test-Path $sb.EdgePolicyKey)) "Empty EdgePolicyKey created by puredge must be removed on uninstall"
+    Assert-True (-not (Test-Path (Join-Path $sb.EdgePolicyKey "ExtensionInstallAllowlist"))) "ExtensionInstallAllowlist created by puredge must be removed on uninstall"
+    Assert-True (-not (Test-Path $sb.EdgeUpdatePolicyKey)) "Empty EdgeUpdatePolicyKey created by puredge must be removed on uninstall"
+    Assert-True (-not (Test-Path $sb.LegacyEdgePolicyKey)) "Empty LegacyEdgePolicyKey created by puredge must be removed on uninstall"
 
     $hostsAfter = Get-Content -Path $sb.HostsPath -Raw -Encoding UTF8
     Assert-NotContains $hostsAfter "config.edge.skype.com" "puredge hosts block must be removed on uninstall"
@@ -1358,12 +1349,434 @@ Invoke-TestCase -Suite "C" -Name "C1: Idempotent second pass (0 drift), -Status 
     Assert-Contains $hostsAfter "10.0.0.5 internal.corp.local" "Unrelated custom host must remain after uninstall"
 
     $lnkRestored = Get-ShortcutArguments -ShortcutPath $edgeLnk
-    Assert-NotContains $lnkRestored "msPreventTabUpdateNTPHijack" "--disable-features must be stripped on uninstall"
-    Assert-Contains $lnkRestored '--profile-directory="Default"' "Original profile arg must be preserved on uninstall"
+    Assert-Equal $lnkRestored '--profile-directory="Default" --source-shortcut-location=1' "Tracked shortcut must be restored to exact pre-puredge arguments on uninstall"
 
     Assert-True (-not (Test-Path $sb.ConfigPath)) "config.json must be removed on uninstall"
+    Assert-True (-not (Test-Path (Join-Path $sb.InstallRoot "rollback-state.json"))) "rollback-state.json must be removed on uninstall"
     Assert-True (-not (Test-Path (Join-Path $sb.InstallRoot "puredge-guard.ps1"))) "Staged guard script must be removed on uninstall"
     Assert-True (Test-Path (Join-Path $sb.InstallRoot "backups")) "Backups directory must be preserved on uninstall"
+}
+
+Invoke-TestCase -Suite "C" -Name "C3: Faithful full rollback of pre-existing policies, Allowlist/Forcelist, ClientState, Run keys, hosts, shortcuts & JSON keys" -Body {
+    param($sb)
+    $idNtp = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    $idPreAllow = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    $idCorpForce = "cccccccccccccccccccccccccccccccc"
+
+    # 1. Seed pre-existing custom policy values & Allowlist/Forcelist
+    New-Item -Path $sb.EdgePolicyKey -Force | Out-Null
+    New-ItemProperty -Path $sb.EdgePolicyKey -Name "DiagnosticData" -Value 1 -PropertyType DWord -Force | Out-Null
+    New-ItemProperty -Path $sb.EdgePolicyKey -Name "EdgeShoppingAssistantEnabled" -Value 1 -PropertyType DWord -Force | Out-Null
+    New-ItemProperty -Path $sb.EdgePolicyKey -Name "HubsSidebarEnabled" -Value 1 -PropertyType DWord -Force | Out-Null
+    New-ItemProperty -Path $sb.EdgePolicyKey -Name "CustomOrgPolicy" -Value "keep-me" -PropertyType String -Force | Out-Null
+
+    $allowKey = Join-Path $sb.EdgePolicyKey "ExtensionInstallAllowlist"
+    New-Item -Path $allowKey -Force | Out-Null
+    New-ItemProperty -Path $allowKey -Name "1" -Value $idPreAllow -PropertyType String -Force | Out-Null
+
+    $flNormal = Join-Path $sb.EdgePolicyKey "ExtensionInstallForcelist"
+    New-Item -Path $flNormal -Force | Out-Null
+    New-ItemProperty -Path $flNormal -Name "1" -Value "$idNtp;https://edge.microsoft.com/extensionwebstorebase/v1/crx" -PropertyType String -Force | Out-Null
+    New-ItemProperty -Path $flNormal -Name "2" -Value "$idCorpForce;https://corp.example.com/crx" -PropertyType String -Force | Out-Null
+
+    New-Item -Path $sb.EdgeWowForcelistKey -Force | Out-Null
+    New-ItemProperty -Path $sb.EdgeWowForcelistKey -Name "1" -Value $idNtp -PropertyType String -Force | Out-Null
+
+    New-Item -Path $sb.EdgeUpdatePolicyKey -Force | Out-Null
+    New-ItemProperty -Path $sb.EdgeUpdatePolicyKey -Name "CreateDesktopShortcutDefault" -Value 1 -PropertyType DWord -Force | Out-Null
+
+    $legacyMain = Join-Path $sb.LegacyEdgePolicyKey "Main"
+    New-Item -Path $legacyMain -Force | Out-Null
+    New-ItemProperty -Path $legacyMain -Name "AllowPrelaunch" -Value 1 -PropertyType DWord -Force | Out-Null
+
+    # 2. Seed EdgeUpdate ECS cache & ClientState / ClientStateMedium usagestats
+    New-Item -Path $sb.EdgeUpdateStateKey -Force | Out-Null
+    New-ItemProperty -Path $sb.EdgeUpdateStateKey -Name "LastECSETag" -Value "etag-orig-123" -PropertyType String -Force | Out-Null
+    New-ItemProperty -Path $sb.EdgeUpdateStateKey -Name "ECSExpiryTime" -Value 987654321 -PropertyType DWord -Force | Out-Null
+
+    $csApp = Join-Path $sb.EdgeUpdateClientStateKey "{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}"
+    $csmApp = Join-Path $sb.EdgeUpdateClientStateMediumKey "{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}"
+    New-Item -Path $csApp -Force | Out-Null
+    New-Item -Path $csmApp -Force | Out-Null
+    New-ItemProperty -Path $csApp -Name "usagestats" -Value 1 -PropertyType DWord -Force | Out-Null
+
+    # 3. Seed AutoLaunch Run key
+    New-Item -Path $sb.AutoLaunchRunKey -Force | Out-Null
+    $origRunVal = '"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --no-startup-window --win-session-start'
+    New-ItemProperty -Path $sb.AutoLaunchRunKey -Name "MicrosoftEdgeAutoLaunch_ORIG" -Value $origRunVal -PropertyType String -Force | Out-Null
+
+    # 4. Seed hosts with a pre-existing user-owned domain (arc.msn.com)
+    $origHosts = "127.0.0.1 localhost`r`n0.0.0.0 arc.msn.com`r`n10.0.0.5 internal.corp.local`r`n"
+    Write-Utf8NoBom -Path $sb.HostsPath -Content $origHosts
+    $origHostsHash = Get-FileSha256 -Path $sb.HostsPath
+
+    # 5. Seed shortcuts (custom --disable-features + long args that exceed 259 chars when patched)
+    $lnkCustom = Join-Path $sb.UserDesktop "Edge Custom.lnk"
+    $origCustomArgs = '--profile-directory="Default" --source-shortcut-location=1 --disable-features=UserCustomFeat'
+    New-TestShortcut -ShortcutPath $lnkCustom -TargetPath $sb.FakeEdgeExe -Arguments $origCustomArgs
+
+    $lnkLong = Join-Path $sb.UserTaskbar "Edge Long.lnk"
+    $origLongArgs = '--profile-directory="Default" --proxy-server="http://proxy.corp.local:8080" --user-agent="CustomAgent/1.0" --lang=en-US'
+    New-TestShortcut -ShortcutPath $lnkLong -TargetPath $sb.FakeEdgeExe -Arguments $origLongArgs
+
+    # 6. Seed Local State & Preferences
+    $lsPath = Join-Path $sb.UserData "Local State"
+    Write-JsonFile -Path $lsPath -Object ([ordered]@{
+        os_crypt = [ordered]@{ encrypted_key = "KEEP_OS_CRYPT" }
+        variations_compressed_seed = "ORIG_SEED_VALUE"
+        edge_ecs = [ordered]@{ etag = "orig-ecs"; count = 3 }
+    })
+    $prefsPath = Join-Path $sb.DefaultProfile "Preferences"
+    Write-JsonFile -Path $prefsPath -Object ([ordered]@{
+        user_theme = "dark"
+        nurturing = [ordered]@{ campaign = "orig-camp" }
+        entsec_defaults_protection = [ordered]@{ enabled = $true }
+        extensions = [ordered]@{
+            chrome_url_overrides = [ordered]@{
+                newtab = @([ordered]@{ active = $true; entry = "chrome-extension://$idNtp/index.html" })
+            }
+            blocked_low_trust_policy_installs = @($idNtp)
+        }
+    })
+
+    # Step 1: Full install
+    & $EngineScript `
+        -NoGuard `
+        -NonInteractive `
+        -SkipAdminCheck `
+        -SkipScheduledTask `
+        -SkipBackgroundTaskGuard `
+        -SkipProcessKill `
+        -SkipFlushDns `
+        -TargetUserProfile $sb.UserProfile `
+        -InstallRoot $sb.InstallRoot `
+        -HostsPath $sb.HostsPath `
+        -EdgePolicyKey $sb.EdgePolicyKey `
+        -EdgeWowForcelistKey $sb.EdgeWowForcelistKey `
+        -EdgeUpdatePolicyKey $sb.EdgeUpdatePolicyKey `
+        -EdgeUpdateStateKey $sb.EdgeUpdateStateKey `
+        -EdgeUpdateState64Key $sb.EdgeUpdateState64Key `
+        -EdgeUpdateClientStateKeys $sb.EdgeUpdateClientStateKeys `
+        -LegacyEdgePolicyKey $sb.LegacyEdgePolicyKey `
+        -AutoLaunchRunKeys $sb.AutoLaunchRunKeys `
+        -UsersRoot $sb.UsersRoot `
+        -SystemShortcutRoots $sb.SystemShortcutRoots `
+        -ForceEdgeRunningState "Stopped" | Out-Null
+
+    # Verify install mutated everything as expected
+    Assert-Equal ([int](Get-ItemProperty -Path $sb.EdgePolicyKey).DiagnosticData) 0 "Install must override DiagnosticData to 0"
+    Assert-Equal ([int](Get-ItemProperty -Path $sb.EdgePolicyKey).HubsSidebarEnabled) 0 "Install must override HubsSidebarEnabled to 0"
+    Assert-True (-not (Test-Path $sb.EdgeWowForcelistKey)) "Install must remove empty WOW6432 Forcelist key"
+    Assert-Equal ([int](Get-ItemProperty -Path $csApp).usagestats) 0 "Install must set ClientState usagestats to 0"
+    Assert-Equal ([int](Get-ItemProperty -Path $csmApp).usagestats) 0 "Install must create ClientStateMedium usagestats = 0"
+    Assert-True (-not ((Get-ItemProperty -Path $sb.AutoLaunchRunKey).PSObject.Properties["MicrosoftEdgeAutoLaunch_ORIG"])) "Install must scrub AutoLaunch Run key"
+
+    # Step 2: Hot-toggle -KeepSidebar should restore pre-existing HubsSidebarEnabled=1 (not delete it)
+    & $EngineScript `
+        -NoGuard `
+        -KeepSidebar `
+        -NonInteractive `
+        -SkipAdminCheck `
+        -SkipScheduledTask `
+        -SkipBackgroundTaskGuard `
+        -SkipProcessKill `
+        -SkipFlushDns `
+        -TargetUserProfile $sb.UserProfile `
+        -InstallRoot $sb.InstallRoot `
+        -HostsPath $sb.HostsPath `
+        -EdgePolicyKey $sb.EdgePolicyKey `
+        -EdgeWowForcelistKey $sb.EdgeWowForcelistKey `
+        -EdgeUpdatePolicyKey $sb.EdgeUpdatePolicyKey `
+        -EdgeUpdateStateKey $sb.EdgeUpdateStateKey `
+        -EdgeUpdateState64Key $sb.EdgeUpdateState64Key `
+        -EdgeUpdateClientStateKeys $sb.EdgeUpdateClientStateKeys `
+        -LegacyEdgePolicyKey $sb.LegacyEdgePolicyKey `
+        -AutoLaunchRunKeys $sb.AutoLaunchRunKeys `
+        -UsersRoot $sb.UsersRoot `
+        -SystemShortcutRoots $sb.SystemShortcutRoots `
+        -ForceEdgeRunningState "Stopped" | Out-Null
+
+    Assert-Equal ([int](Get-ItemProperty -Path $sb.EdgePolicyKey).HubsSidebarEnabled) 1 "Hot-toggle -KeepSidebar must restore pre-existing HubsSidebarEnabled=1"
+
+    # Simulate a user changing another Preferences setting while puredge was installed + an untracked fallback shortcut
+    $prefsMid = Get-Content -Path $prefsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $prefsMid | Add-Member -NotePropertyName "user_added_later" -NotePropertyValue "must-survive" -Force
+    Write-JsonFile -Path $prefsPath -Object $prefsMid
+
+    $lnkFallback = Join-Path $sb.UserStartMenu "Edge Fallback.lnk"
+    New-TestShortcut -ShortcutPath $lnkFallback -TargetPath $sb.FakeEdgeExe -Arguments '--profile-directory="Profile 1" --disable-features=KeepMyFeat,msPreventTabUpdateNTPHijack,msRevokeExtensions'
+
+    # Step 3: Full -Uninstall
+    & $EngineScript `
+        -Uninstall `
+        -NonInteractive `
+        -SkipAdminCheck `
+        -SkipScheduledTask `
+        -SkipProcessKill `
+        -SkipFlushDns `
+        -TargetUserProfile $sb.UserProfile `
+        -InstallRoot $sb.InstallRoot `
+        -HostsPath $sb.HostsPath `
+        -EdgePolicyKey $sb.EdgePolicyKey `
+        -EdgeWowForcelistKey $sb.EdgeWowForcelistKey `
+        -EdgeUpdatePolicyKey $sb.EdgeUpdatePolicyKey `
+        -EdgeUpdateStateKey $sb.EdgeUpdateStateKey `
+        -EdgeUpdateState64Key $sb.EdgeUpdateState64Key `
+        -EdgeUpdateClientStateKeys $sb.EdgeUpdateClientStateKeys `
+        -LegacyEdgePolicyKey $sb.LegacyEdgePolicyKey `
+        -AutoLaunchRunKeys $sb.AutoLaunchRunKeys `
+        -UsersRoot $sb.UsersRoot `
+        -SystemShortcutRoots $sb.SystemShortcutRoots `
+        -ForceEdgeRunningState "Stopped" | Out-Null
+
+    # Assert 1: Pre-existing policies restored to original values, puredge-added policies removed
+    $epFinal = Get-ItemProperty -Path $sb.EdgePolicyKey
+    Assert-Equal ([int]$epFinal.DiagnosticData) 1 "Pre-existing DiagnosticData=1 must be restored"
+    Assert-Equal ([int]$epFinal.EdgeShoppingAssistantEnabled) 1 "Pre-existing EdgeShoppingAssistantEnabled=1 must be restored"
+    Assert-Equal ([int]$epFinal.HubsSidebarEnabled) 1 "Pre-existing HubsSidebarEnabled=1 must stay restored"
+    Assert-Equal $epFinal.CustomOrgPolicy "keep-me" "Unrelated CustomOrgPolicy must remain untouched"
+    Assert-True (-not ($epFinal.PSObject.Properties["ExperimentationAndConfigurationServiceControl"])) "Puredge-added ECS policy must be removed"
+    Assert-True (-not ($epFinal.PSObject.Properties["StartupBoostEnabled"])) "Puredge-added StartupBoostEnabled must be removed"
+
+    $euFinal = Get-ItemProperty -Path $sb.EdgeUpdatePolicyKey
+    Assert-Equal ([int]$euFinal.CreateDesktopShortcutDefault) 1 "Pre-existing CreateDesktopShortcutDefault=1 must be restored"
+    Assert-True (-not ($euFinal.PSObject.Properties["UpdaterExperimentationAndConfigurationServiceControl"])) "Puredge-added EdgeUpdate ECS policy must be removed"
+
+    $lmFinal = Get-ItemProperty -Path $legacyMain
+    Assert-Equal ([int]$lmFinal.AllowPrelaunch) 1 "Pre-existing AllowPrelaunch=1 must be restored"
+    Assert-True (-not (Test-Path (Join-Path $sb.LegacyEdgePolicyKey "TabPreloader"))) "Empty TabPreloader key created by puredge must be removed"
+
+    # Assert 2: ExtensionInstallAllowlist keeps only pre-existing entry, removes puredge-added NTP entry
+    $allowFinal = Get-ItemProperty -Path $allowKey
+    $allowVals = @($allowFinal.PSObject.Properties | Where-Object { $_.Name -notlike "PS*" } | ForEach-Object { [string]$_.Value })
+    Assert-True ($allowVals -contains $idPreAllow) "Pre-existing ExtensionInstallAllowlist entry must be preserved"
+    Assert-True ($allowVals -notcontains $idNtp) "Puredge-added ExtensionInstallAllowlist entry must be removed"
+
+    # Assert 3: ExtensionInstallForcelist (normal & WOW6432) restored completely
+    $flNormFinal = Get-ItemProperty -Path $flNormal
+    Assert-Equal $flNormFinal."1" "$idNtp;https://edge.microsoft.com/extensionwebstorebase/v1/crx" "Removed normal Forcelist entry must be restored"
+    Assert-Equal $flNormFinal."2" "$idCorpForce;https://corp.example.com/crx" "Unrelated normal Forcelist entry must remain intact"
+    Assert-True (Test-Path $sb.EdgeWowForcelistKey) "Deleted WOW6432 Forcelist key must be recreated on uninstall"
+    Assert-Equal (Get-ItemProperty -Path $sb.EdgeWowForcelistKey)."1" $idNtp "Removed WOW6432 Forcelist entry must be restored"
+
+    # Assert 4: EdgeUpdate ECS state & ClientState / ClientStateMedium usagestats restored
+    $euStateFinal = Get-ItemProperty -Path $sb.EdgeUpdateStateKey
+    Assert-Equal $euStateFinal.LastECSETag "etag-orig-123" "Cleared EdgeUpdate LastECSETag must be restored"
+    Assert-Equal ([int]$euStateFinal.ECSExpiryTime) 987654321 "Cleared EdgeUpdate ECSExpiryTime must be restored"
+    Assert-Equal ([int](Get-ItemProperty -Path $csApp).usagestats) 1 "ClientState usagestats must be restored to 1"
+    $csmFinal = Get-ItemProperty -Path $csmApp -ErrorAction SilentlyContinue
+    Assert-True (-not ($csmFinal -and ($csmFinal.PSObject.Properties["usagestats"]))) "Puredge-created ClientStateMedium usagestats must be removed"
+
+    # Assert 5: Run key restored
+    $runFinal = Get-ItemProperty -Path $sb.AutoLaunchRunKey
+    Assert-Equal $runFinal.MicrosoftEdgeAutoLaunch_ORIG $origRunVal "Removed AutoLaunch Run key must be restored"
+
+    # Assert 6: hosts matches exact pre-install bytes (user arc.msn.com preserved, no extra blank line)
+    $hostsFinal = Get-Content -Path $sb.HostsPath -Raw -Encoding UTF8
+    Assert-Contains $hostsFinal "0.0.0.0 arc.msn.com" "Pre-existing user arc.msn.com hosts entry must be preserved"
+    Assert-NotContains $hostsFinal "config.edge.skype.com" "Puredge hosts entries must be removed"
+    Assert-Equal (Get-FileSha256 -Path $sb.HostsPath) $origHostsHash "hosts file must match exact pre-install SHA256 after uninstall"
+
+    # Assert 7: Shortcuts restored exactly (and fallback preserves user --disable-features token)
+    Assert-Equal (Get-ShortcutArguments -ShortcutPath $lnkCustom) $origCustomArgs "Custom shortcut must restore --source-shortcut-location and user --disable-features"
+    Assert-Equal (Get-ShortcutArguments -ShortcutPath $lnkLong) $origLongArgs "Long-argument shortcut must restore exact pre-puredge arguments"
+    $fbArgs = Get-ShortcutArguments -ShortcutPath $lnkFallback
+    Assert-Contains $fbArgs "--disable-features=KeepMyFeat" "Fallback shortcut strip must preserve user --disable-features token"
+    Assert-NotContains $fbArgs "msPreventTabUpdateNTPHijack" "Fallback shortcut strip must remove puredge feature tokens"
+    Assert-NotContains $fbArgs "msRevokeExtensions" "Fallback shortcut strip must remove all puredge feature tokens"
+
+    # Assert 8: Local State & Preferences surgically restored without clobbering post-install user settings
+    $lsFinal = Get-Content -Path $lsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-Equal $lsFinal.os_crypt.encrypted_key "KEEP_OS_CRYPT" "os_crypt must remain untouched"
+    Assert-Equal $lsFinal.variations_compressed_seed "ORIG_SEED_VALUE" "Local State variations_compressed_seed must be restored"
+    Assert-Equal $lsFinal.edge_ecs.etag "orig-ecs" "Local State edge_ecs must be restored"
+
+    $prefsFinal = Get-Content -Path $prefsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-Equal $prefsFinal.user_theme "dark" "Original user setting in Preferences must remain"
+    Assert-Equal $prefsFinal.user_added_later "must-survive" "Post-install user setting in Preferences must NOT be clobbered on uninstall"
+    Assert-Equal $prefsFinal.nurturing.campaign "orig-camp" "Preferences nurturing must be restored"
+    Assert-Equal $prefsFinal.entsec_defaults_protection.enabled $true "Preferences entsec_defaults_protection must be restored"
+    Assert-True (@($prefsFinal.extensions.blocked_low_trust_policy_installs) -contains $idNtp) "Preferences blocked_low_trust_policy_installs must be restored"
+
+    # Assert 9: Runtime state files removed
+    Assert-True (-not (Test-Path (Join-Path $sb.InstallRoot "rollback-state.json"))) "rollback-state.json must be removed on uninstall"
+    Assert-True (-not (Test-Path $sb.ConfigPath)) "config.json must be removed on uninstall"
+}
+
+Invoke-TestCase -Suite "C" -Name "C4: Error diagnostics, iex/StrictMode safety, already-hardened/already-clean prompts, ReadOnly hosts & corrupt rollback fallback" -Body {
+    param($sb)
+
+    # 1. Verify install.ps1 works under Invoke-Expression & ScriptBlock::Create without StrictMode .Path errors
+    $installRaw = Get-Content -Path $InstallScript -Raw -Encoding UTF8
+    $conflictOut = & $CurrentShellExe -NoProfile -ExecutionPolicy Bypass -Command "`$s = Get-Content -Path '$InstallScript' -Raw -Encoding UTF8; & ([scriptblock]::Create(`$s)) -InstallGuard -NoGuard" 2>&1
+    $conflictCode = $LASTEXITCODE
+    $conflictText = ($conflictOut -join "`n")
+    Assert-Equal $conflictCode 2 "install.ps1 via ScriptBlock::Create with -InstallGuard -NoGuard must exit 2"
+    Assert-Contains $conflictText "[ERROR] Conflicting parameters" "Conflicting flags must emit clear [ERROR] message"
+    Assert-NotContains $conflictText "PropertyNotFoundException" "ScriptBlock execution must NOT hit StrictMode Path error"
+
+    $badIntervalOut = & $CurrentShellExe -NoProfile -ExecutionPolicy Bypass -Command "`$s = Get-Content -Path '$InstallScript' -Raw -Encoding UTF8; & ([scriptblock]::Create(`$s)) -GuardIntervalMinutes 0" 2>&1
+    Assert-Equal $LASTEXITCODE 2 "install.ps1 with -GuardIntervalMinutes 0 must exit 2"
+    Assert-Contains ($badIntervalOut -join "`n") "[ERROR] Invalid parameter" "Invalid interval must emit clear [ERROR]"
+
+    # Simulate remote irm | iex path-detection & parameter handling up to download call
+    $dlIdx = $installRaw.IndexOf("`$okEngine = Download-PureEdgeFile")
+    Assert-True ($dlIdx -gt 0) "install.ps1 must contain Download-PureEdgeFile call"
+    $iexStub = $installRaw.Substring(0, $dlIdx) + "Write-Output '[TEST] IEX_PATH_OK'`n}`nexit 0"
+    $iexStubFile = Join-Path $sb.RootDir "iex-stub.ps1"
+    Write-Utf8NoBom -Path $iexStubFile -Content $iexStub
+    $iexOut = & $CurrentShellExe -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Path '$iexStubFile' -Raw -Encoding UTF8 | Invoke-Expression" 2>&1
+    Assert-Equal $LASTEXITCODE 0 "install.ps1 via Invoke-Expression must exit 0"
+    Assert-Contains ($iexOut -join "`n") "[TEST] IEX_PATH_OK" "install.ps1 via Invoke-Expression must pass StrictMode path detection cleanly"
+
+    # 2. Verify puredge.ps1 parameter conflict & invalid AllowlistIds warning
+    $engConflictOut = & $CurrentShellExe -NoProfile -ExecutionPolicy Bypass -File $EngineScript -Status -Uninstall 2>&1
+    Assert-Equal $LASTEXITCODE 2 "puredge.ps1 with -Status -Uninstall must exit 2"
+    Assert-Contains ($engConflictOut -join "`n") "[ERROR] Conflicting parameters" "puredge.ps1 must emit clear conflict [ERROR]"
+
+    # 3. Verify -Status on clean/not-installed environment emits NOT INSTALLED verdict
+    $cleanStatus = (& $EngineScript `
+        -Status `
+        -SkipScheduledTask `
+        -SkipProcessKill `
+        -TargetUserProfile $sb.UserProfile `
+        -InstallRoot $sb.InstallRoot `
+        -HostsPath $sb.HostsPath `
+        -EdgePolicyKey $sb.EdgePolicyKey `
+        -EdgeWowForcelistKey $sb.EdgeWowForcelistKey `
+        -EdgeUpdatePolicyKey $sb.EdgeUpdatePolicyKey `
+        -AutoLaunchRunKeys $sb.AutoLaunchRunKeys) -join "`n"
+    Assert-Contains $cleanStatus "[SUMMARY] NOT INSTALLED / DEFAULT" "Clean -Status must report NOT INSTALLED / DEFAULT"
+
+    # 4. Verify ReadOnly hosts file is handled cleanly + invalid AllowlistIds emits [WARN]
+    [System.IO.File]::SetAttributes($sb.HostsPath, [System.IO.FileAttributes]::ReadOnly)
+    $firstRunOut = (& $EngineScript `
+        -NoGuard `
+        -NonInteractive `
+        -SkipAdminCheck `
+        -SkipScheduledTask `
+        -SkipBackgroundTaskGuard `
+        -SkipProcessKill `
+        -SkipFlushDns `
+        -AllowlistIds @("not-a-valid-id") `
+        -TargetUserProfile $sb.UserProfile `
+        -InstallRoot $sb.InstallRoot `
+        -HostsPath $sb.HostsPath `
+        -EdgePolicyKey $sb.EdgePolicyKey `
+        -EdgeWowForcelistKey $sb.EdgeWowForcelistKey `
+        -EdgeUpdatePolicyKey $sb.EdgeUpdatePolicyKey `
+        -EdgeUpdateStateKey $sb.EdgeUpdateStateKey `
+        -EdgeUpdateState64Key $sb.EdgeUpdateState64Key `
+        -EdgeUpdateClientStateKeys $sb.EdgeUpdateClientStateKeys `
+        -LegacyEdgePolicyKey $sb.LegacyEdgePolicyKey `
+        -AutoLaunchRunKeys $sb.AutoLaunchRunKeys `
+        -UsersRoot $sb.UsersRoot `
+        -SystemShortcutRoots $sb.SystemShortcutRoots `
+        -ForceEdgeRunningState "Stopped") -join "`n"
+    Assert-Contains $firstRunOut "Ignored invalid extension ID 'not-a-valid-id'" "Invalid AllowlistId must emit clear [WARN]"
+    Assert-Contains $firstRunOut "[OK] Applied " "First install must report applied hardening count"
+    Assert-Contains $firstRunOut "[SUMMARY] ALREADY HARDENED / FULLY PROTECTED" "Post-install status must report ALREADY HARDENED / FULLY PROTECTED"
+    Assert-Contains (Get-Content -Path $sb.HostsPath -Raw -Encoding UTF8) "config.edge.skype.com" "ReadOnly hosts must be updated cleanly"
+
+    # 5. Verify second run on already-hardened system emits clear "Already hardened: 0 drift detected"
+    $secondRunOut = (& $EngineScript `
+        -NoGuard `
+        -NonInteractive `
+        -SkipAdminCheck `
+        -SkipScheduledTask `
+        -SkipBackgroundTaskGuard `
+        -SkipProcessKill `
+        -SkipFlushDns `
+        -TargetUserProfile $sb.UserProfile `
+        -InstallRoot $sb.InstallRoot `
+        -HostsPath $sb.HostsPath `
+        -EdgePolicyKey $sb.EdgePolicyKey `
+        -EdgeWowForcelistKey $sb.EdgeWowForcelistKey `
+        -EdgeUpdatePolicyKey $sb.EdgeUpdatePolicyKey `
+        -EdgeUpdateStateKey $sb.EdgeUpdateStateKey `
+        -EdgeUpdateState64Key $sb.EdgeUpdateState64Key `
+        -EdgeUpdateClientStateKeys $sb.EdgeUpdateClientStateKeys `
+        -LegacyEdgePolicyKey $sb.LegacyEdgePolicyKey `
+        -AutoLaunchRunKeys $sb.AutoLaunchRunKeys `
+        -UsersRoot $sb.UsersRoot `
+        -SystemShortcutRoots $sb.SystemShortcutRoots `
+        -ForceEdgeRunningState "Stopped") -join "`n"
+    Assert-Contains $secondRunOut "[OK] Already hardened: 0 drift detected" "Re-running on hardened machine must clearly say Already hardened: 0 drift detected"
+
+    # 6. Verify running Edge emits deferred cleanup notice
+    $runningOut = (& $EngineScript `
+        -NoGuard `
+        -NonInteractive `
+        -SkipAdminCheck `
+        -SkipScheduledTask `
+        -SkipBackgroundTaskGuard `
+        -SkipProcessKill `
+        -SkipFlushDns `
+        -TargetUserProfile $sb.UserProfile `
+        -InstallRoot $sb.InstallRoot `
+        -HostsPath $sb.HostsPath `
+        -EdgePolicyKey $sb.EdgePolicyKey `
+        -EdgeWowForcelistKey $sb.EdgeWowForcelistKey `
+        -EdgeUpdatePolicyKey $sb.EdgeUpdatePolicyKey `
+        -EdgeUpdateStateKey $sb.EdgeUpdateStateKey `
+        -EdgeUpdateState64Key $sb.EdgeUpdateState64Key `
+        -EdgeUpdateClientStateKeys $sb.EdgeUpdateClientStateKeys `
+        -LegacyEdgePolicyKey $sb.LegacyEdgePolicyKey `
+        -AutoLaunchRunKeys $sb.AutoLaunchRunKeys `
+        -UsersRoot $sb.UsersRoot `
+        -SystemShortcutRoots $sb.SystemShortcutRoots `
+        -ForceEdgeRunningState "Running") -join "`n"
+    Assert-Contains $runningOut "Edge is running so profile/Local State cleanup was deferred" "Running Edge must emit clear deferred notice"
+
+    # 7. Verify ReadOnly hosts + corrupted rollback-state.json fallback warning on -Uninstall
+    [System.IO.File]::SetAttributes($sb.HostsPath, [System.IO.FileAttributes]::ReadOnly)
+    Write-Utf8NoBom -Path (Join-Path $sb.InstallRoot "rollback-state.json") -Content "{corrupted-json"
+    $uninstCorruptOut = (& $EngineScript `
+        -Uninstall `
+        -NonInteractive `
+        -SkipAdminCheck `
+        -SkipScheduledTask `
+        -SkipProcessKill `
+        -SkipFlushDns `
+        -TargetUserProfile $sb.UserProfile `
+        -InstallRoot $sb.InstallRoot `
+        -HostsPath $sb.HostsPath `
+        -EdgePolicyKey $sb.EdgePolicyKey `
+        -EdgeWowForcelistKey $sb.EdgeWowForcelistKey `
+        -EdgeUpdatePolicyKey $sb.EdgeUpdatePolicyKey `
+        -EdgeUpdateStateKey $sb.EdgeUpdateStateKey `
+        -LegacyEdgePolicyKey $sb.LegacyEdgePolicyKey `
+        -UsersRoot $sb.UsersRoot `
+        -SystemShortcutRoots $sb.SystemShortcutRoots `
+        -ForceEdgeRunningState "Stopped") -join "`n"
+    Assert-Contains $uninstCorruptOut "rollback-state.json" "Corrupted rollback-state.json must emit [WARN]"
+    Assert-Contains $uninstCorruptOut "corrupted or unreadable" "Corrupted rollback-state.json warning must explain fallback"
+    Assert-NotContains (Get-Content -Path $sb.HostsPath -Raw -Encoding UTF8) "config.edge.skype.com" "ReadOnly hosts must still be cleaned on uninstall"
+    Assert-True (-not (Test-Path $sb.EdgePolicyKey)) "Fallback uninstall must still remove empty policy key"
+
+    # 8. Verify second -Uninstall on already-clean system emits "Already clean / not installed" and does not rewrite hosts
+    $hostsTicksBefore = (Get-Item -Path $sb.HostsPath).LastWriteTimeUtc.Ticks
+    Start-Sleep -Milliseconds 30
+    $secondUninstOut = (& $EngineScript `
+        -Uninstall `
+        -NonInteractive `
+        -SkipAdminCheck `
+        -SkipScheduledTask `
+        -SkipProcessKill `
+        -SkipFlushDns `
+        -TargetUserProfile $sb.UserProfile `
+        -InstallRoot $sb.InstallRoot `
+        -HostsPath $sb.HostsPath `
+        -EdgePolicyKey $sb.EdgePolicyKey `
+        -EdgeWowForcelistKey $sb.EdgeWowForcelistKey `
+        -EdgeUpdatePolicyKey $sb.EdgeUpdatePolicyKey `
+        -EdgeUpdateStateKey $sb.EdgeUpdateStateKey `
+        -LegacyEdgePolicyKey $sb.LegacyEdgePolicyKey `
+        -UsersRoot $sb.UsersRoot `
+        -SystemShortcutRoots $sb.SystemShortcutRoots `
+        -ForceEdgeRunningState "Stopped") -join "`n"
+    Assert-Contains $secondUninstOut "[INFO] Already clean / not installed" "Second uninstall on clean machine must report Already clean / not installed"
+    Assert-Equal (Get-Item -Path $sb.HostsPath).LastWriteTimeUtc.Ticks $hostsTicksBefore "Second uninstall on clean machine must NOT rewrite hosts"
 }
 
 Invoke-TestCase -Suite "C" -Name "C2: ASCII-only (0 non-ASCII bytes) and PS 5.1 + PS 7 parser syntax check on all .ps1 files" -Body {
@@ -1602,7 +2015,10 @@ Invoke-TestCase -Suite "D" -Name "D1: Edge-only precision (Chrome/Firefox, decoy
     $epUninstall = Get-ItemProperty -Path $sb.EdgePolicyKey
     Assert-Equal $epUninstall.HomepageLocation "https://intranet.example.com" "HomepageLocation must survive -Uninstall"
     Assert-Equal ([int]$epUninstall.BookmarkBarEnabled) 1 "BookmarkBarEnabled must survive -Uninstall"
-    Assert-True (-not ($epUninstall.PSObject.Properties["EdgeShoppingAssistantEnabled"])) "Managed Edge policy must be removed on -Uninstall"
+    Assert-Equal $epUninstall.EdgeShoppingAssistantEnabled "0" "Pre-existing EdgeShoppingAssistantEnabled must be restored to its pre-install value on -Uninstall"
+    Assert-True (-not ($epUninstall.PSObject.Properties["ExperimentationAndConfigurationServiceControl"])) "Puredge-added Edge policy must be removed on -Uninstall"
+    Assert-True (-not ($epUninstall.PSObject.Properties["StartupBoostEnabled"])) "Puredge-added StartupBoostEnabled must be removed on -Uninstall"
+    Assert-True (-not (Test-Path (Join-Path $sb.EdgePolicyKey "ExtensionInstallAllowlist"))) "Puredge-created ExtensionInstallAllowlist must be removed on -Uninstall"
     foreach ($p in $immutablePaths) {
         Assert-Equal (Get-FileSha256 -Path $p) $hashesBefore[$p] "Immutable file must remain 100% unchanged after -Uninstall: $p"
     }
@@ -1993,8 +2409,10 @@ Invoke-TestCase -Suite "G" -Name "G1: Warm 0-drift latency benchmark & strict ZE
     Assert-Equal (Invoke-GuardOnce -Sandbox $sb) 0 "Warm-up pass must report 0 drift"
 
     # Snapshot SHA256 + LastWriteTimeUtc.Ticks on watched files + guard.log byte size before idle runs
+    $rbPath = Join-Path $sb.InstallRoot "rollback-state.json"
+    Assert-True (Test-Path $rbPath) "rollback-state.json should exist after initial enforcement pass"
     $watchedFiles = @(
-        $sb.HostsPath, $lsPath1, $lsPath2, $prefsDef, $prefsP1, $prefsP2, $prefsU2,
+        $sb.HostsPath, $rbPath, $lsPath1, $lsPath2, $prefsDef, $prefsP1, $prefsP2, $prefsU2,
         $edgeLnk1, $edgeLnk2, $edgeLnk3, $edgeLnk4, $nonEdgeLnks[0], $nonEdgeLnks[1]
     )
     $snapHash = @{}
