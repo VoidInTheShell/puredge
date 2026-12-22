@@ -1,176 +1,153 @@
 <svg xmlns="http://www.w3.org/2000/svg"
-     width="1200" height="460" viewBox="0 0 1200 460"
+     width="1200" height="540" viewBox="0 0 1200 540"
      role="img" aria-labelledby="arch-title arch-desc">
-  <title id="arch-title">puredge Six-Layer Defense and Startup Guard Architecture</title>
-  <desc id="arch-desc">Architecture diagram showing five active enforcement layers (Registry Policies, Stealth Process &amp; AutoLaunch Block, Cloud/Ad Script Cache Purge, 9-Domain Hosts Fence, Shortcut Feature Flags) guarded continuously by the PureEdgeGuard Scheduled Task.</desc>
+  <title id="arch-title">puredge Six-Layer Purification and Guard Architecture</title>
+  <desc id="arch-desc">Six-layer defense architecture diagram showing Registry Policies, Stealth Background Kill, Injected Script Purge, 9-Domain Hosts Fence, Shortcut Hardening, and the PureEdgeGuard Zero-RAM Startup Daemon.</desc>
 
-  <rect x="0" y="0" width="1200" height="460" rx="22" fill="#0B0F14"/>
-  <rect x="1" y="1" width="1198" height="458" rx="21" fill="none" stroke="#222C3A" stroke-width="2"/>
+  <rect x="0" y="0" width="1200" height="540" rx="22" fill="#090D12"/>
+  <rect x="1" y="1" width="1198" height="538" rx="21" fill="none" stroke="#1E293B" stroke-width="2"/>
 
   <!-- Header -->
   <g transform="translate(48 36)">
-    <text x="0" y="24"
+    <text x="0" y="22"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="16" font-weight="700" fill="#10B981" letter-spacing="1.2">DEFENSE-IN-DEPTH PIPELINE</text>
+          font-size="18" font-weight="700" fill="#10B981" letter-spacing="1.2">SIX-LAYER PURIFICATION &amp; GUARD PIPELINE</text>
     <text x="0" y="60"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="30" font-weight="700" fill="#F8FAFC">六层防云控 / 去广告脚本 / 斩后台驻留守护闭环</text>
+          font-size="32" font-weight="700" fill="#F8FAFC">六层全栈纯净化 + 零常驻自愈守护闭环</text>
   </g>
 
-  <!-- Top Row: 5 Enforcement Layers (208px each, 16px gaps -> 5*208 + 4*16 = 1104px, x=48..1152) -->
-  <!-- Layer 1 -->
-  <g transform="translate(48 122)">
-    <rect x="0" y="0" width="208" height="176" rx="12" fill="#121923" stroke="#243041" stroke-width="1.5"/>
-    <rect x="14" y="14" width="44" height="24" rx="6" fill="#0E2E26"/>
-    <text x="36" y="31" text-anchor="middle"
+  <!-- Row 1: L1, L2, L3 (352px each, 24px gap -> 3*352 + 48 = 1104px, x=48..1152) -->
+  <!-- L1 -->
+  <g transform="translate(48 118)">
+    <rect x="0" y="0" width="352" height="176" rx="14" fill="#111822" stroke="#223044" stroke-width="1.5"/>
+    <rect x="18" y="18" width="52" height="30" rx="7" fill="#0B3329"/>
+    <text x="44" y="40" text-anchor="middle"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" font-weight="700" fill="#34D399">L1</text>
-    <text x="68" y="32"
+          font-size="19" font-weight="700" fill="#34D399">L1</text>
+    <text x="84" y="41"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="18" font-weight="700" fill="#F8FAFC">官方组策略</text>
-    <line x1="14" y1="50" x2="194" y2="50" stroke="#1E293B" stroke-width="1.2"/>
-    <text x="14" y="78"
+          font-size="24" font-weight="700" fill="#F8FAFC">官方组策略锁死</text>
+    <line x1="18" y1="64" x2="334" y2="64" stroke="#1D2838" stroke-width="1.2"/>
+    <text x="18" y="98"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#CBD5E1">ECS / Shopping = 0</text>
-    <text x="14" y="104"
-          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#CBD5E1">GenAI / Sidebar OFF</text>
-    <text x="14" y="130"
-          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#CBD5E1">Allowlist - Force</text>
-    <text x="14" y="160"
+          font-size="20" fill="#E2E8F0">64 Edge + 5 系统策略</text>
+    <text x="18" y="130"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="14" fill="#64748B">64 Edge + 5 系统策略</text>
+          font-size="19" fill="#94A3B8">ECS / Shopping / AI / Sidebar</text>
+    <text x="18" y="158"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="18" fill="#64748B">严格 REG_DWORD 类型校验</text>
   </g>
 
-  <!-- Layer 2 -->
-  <g transform="translate(272 122)">
-    <rect x="0" y="0" width="208" height="176" rx="12" fill="#121923" stroke="#243041" stroke-width="1.5"/>
-    <rect x="14" y="14" width="44" height="24" rx="6" fill="#0E2E26"/>
-    <text x="36" y="31" text-anchor="middle"
+  <!-- L2 -->
+  <g transform="translate(424 118)">
+    <rect x="0" y="0" width="352" height="176" rx="14" fill="#111822" stroke="#223044" stroke-width="1.5"/>
+    <rect x="18" y="18" width="52" height="30" rx="7" fill="#0B3329"/>
+    <text x="44" y="40" text-anchor="middle"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" font-weight="700" fill="#34D399">L2</text>
-    <text x="68" y="32"
+          font-size="19" font-weight="700" fill="#34D399">L2</text>
+    <text x="84" y="41"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="18" font-weight="700" fill="#F8FAFC">斩后台驻留</text>
-    <line x1="14" y1="50" x2="194" y2="50" stroke="#1E293B" stroke-width="1.2"/>
-    <text x="14" y="78"
+          font-size="24" font-weight="700" fill="#F8FAFC">斩关窗后台驻留</text>
+    <line x1="18" y1="64" x2="334" y2="64" stroke="#1D2838" stroke-width="1.2"/>
+    <text x="18" y="98"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#CBD5E1">StartupBoost = 0</text>
-    <text x="14" y="104"
-          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#CBD5E1">PEH Task / Proc OFF</text>
-    <text x="14" y="130"
-          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#CBD5E1">AutoLaunch / stats=0</text>
-    <text x="14" y="160"
+          font-size="20" fill="#E2E8F0">StartupBoost / BG = 0</text>
+    <text x="18" y="130"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="14" fill="#64748B">关窗即彻底退出无采集</text>
+          font-size="19" fill="#94A3B8">禁用 PEH 任务 · 清 AutoLaunch</text>
+    <text x="18" y="158"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="18" fill="#64748B">锁定 EdgeUpdate usagestats=0</text>
   </g>
 
-  <!-- Layer 3 -->
-  <g transform="translate(496 122)">
-    <rect x="0" y="0" width="208" height="176" rx="12" fill="#121923" stroke="#243041" stroke-width="1.5"/>
-    <rect x="14" y="14" width="44" height="24" rx="6" fill="#0E2E26"/>
-    <text x="36" y="31" text-anchor="middle"
+  <!-- L3 -->
+  <g transform="translate(800 118)">
+    <rect x="0" y="0" width="352" height="176" rx="14" fill="#111822" stroke="#223044" stroke-width="1.5"/>
+    <rect x="18" y="18" width="52" height="30" rx="7" fill="#0B3329"/>
+    <text x="44" y="40" text-anchor="middle"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" font-weight="700" fill="#34D399">L3</text>
-    <text x="68" y="32"
+          font-size="19" font-weight="700" fill="#34D399">L3</text>
+    <text x="84" y="41"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="18" font-weight="700" fill="#F8FAFC">脚本载荷清空</text>
-    <line x1="14" y1="50" x2="194" y2="50" stroke="#1E293B" stroke-width="1.2"/>
-    <text x="14" y="78"
+          font-size="24" font-weight="700" fill="#F8FAFC">本地载荷手术清理</text>
+    <line x1="18" y1="64" x2="334" y2="64" stroke="#1D2838" stroke-width="1.2"/>
+    <text x="18" y="98"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#CBD5E1">EADP / Shopping JS</text>
-    <text x="14" y="104"
-          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#CBD5E1">Wallet / Entity / PMA</text>
-    <text x="14" y="130"
-          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#CBD5E1">Local State / Prefs</text>
-    <text x="14" y="160"
+          font-size="20" fill="#E2E8F0">EADP / Shopping / Wallet</text>
+    <text x="18" y="130"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="14" fill="#64748B">保留密码与 Secure Prefs</text>
+          font-size="19" fill="#94A3B8">Local State / Prefs / 指标队列</text>
+    <text x="18" y="158"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="18" fill="#64748B">保留密码、os_crypt 与 HMAC</text>
   </g>
 
-  <!-- Layer 4 -->
-  <g transform="translate(720 122)">
-    <rect x="0" y="0" width="208" height="176" rx="12" fill="#121923" stroke="#243041" stroke-width="1.5"/>
-    <rect x="14" y="14" width="44" height="24" rx="6" fill="#0E2E26"/>
-    <text x="36" y="31" text-anchor="middle"
+  <!-- Row 2: L4, L5, L6 -->
+  <!-- L4 -->
+  <g transform="translate(48 318)">
+    <rect x="0" y="0" width="352" height="176" rx="14" fill="#111822" stroke="#223044" stroke-width="1.5"/>
+    <rect x="18" y="18" width="52" height="30" rx="7" fill="#0B3329"/>
+    <text x="44" y="40" text-anchor="middle"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" font-weight="700" fill="#34D399">L4</text>
-    <text x="68" y="32"
+          font-size="19" font-weight="700" fill="#34D399">L4</text>
+    <text x="84" y="41"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="18" font-weight="700" fill="#F8FAFC">Hosts 屏蔽</text>
-    <line x1="14" y1="50" x2="194" y2="50" stroke="#1E293B" stroke-width="1.2"/>
-    <text x="14" y="78"
+          font-size="24" font-weight="700" fill="#F8FAFC">Hosts 9 域名屏蔽</text>
+    <line x1="18" y1="64" x2="334" y2="64" stroke="#1D2838" stroke-width="1.2"/>
+    <text x="18" y="98"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#FDA4AF">config.edge.skype</text>
-    <text x="14" y="104"
+          font-size="20" fill="#FDA4AF">config.edge / events.data</text>
+    <text x="18" y="130"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#FDA4AF">events.data / iris</text>
-    <text x="14" y="130"
-          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#34D399">edge.microsoft OK</text>
-    <text x="14" y="160"
+          font-size="19" fill="#FDA4AF">iris / msn / shopping</text>
+    <text x="18" y="158"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="14" fill="#64748B">9 域名屏蔽 · 保留商店</text>
+          font-size="18" fill="#34D399">刻意保留 edge.microsoft.com</text>
   </g>
 
-  <!-- Layer 5 -->
-  <g transform="translate(944 122)">
-    <rect x="0" y="0" width="208" height="176" rx="12" fill="#121923" stroke="#243041" stroke-width="1.5"/>
-    <rect x="14" y="14" width="44" height="24" rx="6" fill="#0E2E26"/>
-    <text x="36" y="31" text-anchor="middle"
+  <!-- L5 -->
+  <g transform="translate(424 318)">
+    <rect x="0" y="0" width="352" height="176" rx="14" fill="#111822" stroke="#223044" stroke-width="1.5"/>
+    <rect x="18" y="18" width="52" height="30" rx="7" fill="#0B3329"/>
+    <text x="44" y="40" text-anchor="middle"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" font-weight="700" fill="#34D399">L5</text>
-    <text x="68" y="32"
+          font-size="19" font-weight="700" fill="#34D399">L5</text>
+    <text x="84" y="41"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="18" font-weight="700" fill="#F8FAFC">快捷方式锁死</text>
-    <line x1="14" y1="50" x2="194" y2="50" stroke="#1E293B" stroke-width="1.2"/>
-    <text x="14" y="78"
+          font-size="24" font-weight="700" fill="#F8FAFC">快捷方式启动锁死</text>
+    <line x1="18" y1="64" x2="334" y2="64" stroke="#1D2838" stroke-width="1.2"/>
+    <text x="18" y="98"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#CBD5E1">--disable-features=</text>
-    <text x="14" y="104"
-          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#94A3B8">PreventTabUpdateNTP</text>
-    <text x="14" y="130"
-          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="14" fill="#94A3B8">EADPData · Revoke</text>
-    <text x="14" y="160"
+          font-size="20" fill="#E2E8F0">--disable-features=...</text>
+    <text x="18" y="130"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="14" fill="#64748B">桌面 / 开始菜单 / 任务栏</text>
+          font-size="19" fill="#94A3B8">桌面 / 开始菜单 / 任务栏全覆盖</text>
+    <text x="18" y="158"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="18" fill="#64748B">0-COM 预过滤 · 非 Edge 零触碰</text>
   </g>
 
-  <!-- Connectors from L1..L5 down to L6 Guard Bar -->
-  <line x1="152" y1="298" x2="152" y2="328" stroke="#10B981" stroke-width="2" stroke-dasharray="4 4"/>
-  <line x1="376" y1="298" x2="376" y2="328" stroke="#10B981" stroke-width="2" stroke-dasharray="4 4"/>
-  <line x1="600" y1="298" x2="600" y2="328" stroke="#10B981" stroke-width="2" stroke-dasharray="4 4"/>
-  <line x1="824" y1="298" x2="824" y2="328" stroke="#10B981" stroke-width="2" stroke-dasharray="4 4"/>
-  <line x1="1048" y1="298" x2="1048" y2="328" stroke="#10B981" stroke-width="2" stroke-dasharray="4 4"/>
-
-  <!-- Bottom Row: L6 Startup Guard Daemon -->
-  <g transform="translate(48 328)">
-    <rect x="0" y="0" width="1104" height="96" rx="14" fill="#0E1D1A" stroke="#166552" stroke-width="1.8"/>
-
-    <rect x="20" y="20" width="60" height="28" rx="6" fill="#10B981"/>
-    <text x="50" y="40" text-anchor="middle"
+  <!-- L6: Guard Daemon Highlight Card -->
+  <g transform="translate(800 318)">
+    <rect x="0" y="0" width="352" height="176" rx="14" fill="#0D1E1B" stroke="#10B981" stroke-width="1.8"/>
+    <rect x="18" y="18" width="52" height="30" rx="7" fill="#10B981"/>
+    <text x="44" y="40" text-anchor="middle"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="17" font-weight="800" fill="#062018">L6</text>
-
-    <text x="96" y="42"
+          font-size="19" font-weight="800" fill="#062018">L6</text>
+    <text x="84" y="41"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="23" font-weight="700" fill="#F8FAFC">PureEdgeGuard 开机自启守护进程（可选安装）</text>
-
-    <text x="96" y="74"
-          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="17" fill="#A7F3D0">计划任务 \PureEdge\PureEdgeGuard · SYSTEM 隐藏运行 · 0 MB 常驻 · 开机 / 登录 / 15m 漂移自愈</text>
-
-    <!-- Status Pill on Right -->
-    <rect x="912" y="26" width="172" height="44" rx="10" fill="#093026" stroke="#10B981" stroke-width="1.2"/>
-    <text x="998" y="54" text-anchor="middle"
+          font-size="24" font-weight="700" fill="#F8FAFC">PureEdgeGuard</text>
+    <line x1="18" y1="64" x2="334" y2="64" stroke="#17453A" stroke-width="1.2"/>
+    <text x="18" y="98"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="18" font-weight="700" fill="#34D399">DRIFT = AUTOFIX</text>
+          font-size="20" font-weight="700" fill="#34D399">SYSTEM · 0 MB · ~0.1s</text>
+    <text x="18" y="130"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="19" fill="#A7F3D0">开机 / 登录 / 每 15m 漂移自愈</text>
+    <text x="18" y="158"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="18" fill="#6EE7B7">空闲 0 漂移时严格 0 次写入</text>
   </g>
 </svg>
