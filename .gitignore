@@ -1,0 +1,16 @@
+# Backups and logs
+*.log
+*.bak
+*.reg
+backups/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Temporary previews
+_preview/
+*.tmp

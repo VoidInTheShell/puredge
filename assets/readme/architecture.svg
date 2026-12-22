@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="460" viewBox="0 0 1200 460"
+     role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">puredge Five-Layer Defense and Startup Guard Architecture</title>
+  <desc id="arch-desc">Architecture diagram showing five enforcement layers (Registry Policy, Cloud Cache Purge, Hosts DNS Fence, Shortcut Feature Flags, and PureEdgeGuard Scheduled Task) working together to stop Edge cloud configuration push and extension disabling.</desc>
+
+  <rect x="0" y="0" width="1200" height="460" rx="22" fill="#0B0F14"/>
+  <rect x="1" y="1" width="1198" height="458" rx="21" fill="none" stroke="#222C3A" stroke-width="2"/>
+
+  <!-- Header -->
+  <g transform="translate(48 36)">
+    <text x="0" y="24"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="16" font-weight="700" fill="#10B981" letter-spacing="1.2">DEFENSE-IN-DEPTH PIPELINE</text>
+    <text x="0" y="60"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="30" font-weight="700" fill="#F8FAFC">五层防云控体系 + 开机自启守护闭环</text>
+  </g>
+
+  <!-- Top Row: 4 Enforcement Layers -->
+  <!-- Layer 1 -->
+  <g transform="translate(48 122)">
+    <rect x="0" y="0" width="260" height="176" rx="12" fill="#121923" stroke="#243041" stroke-width="1.5"/>
+    <rect x="16" y="16" width="54" height="26" rx="6" fill="#0E2E26"/>
+    <text x="43" y="34" text-anchor="middle"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="16" font-weight="700" fill="#34D399">L1</text>
+    <text x="82" y="35"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="21" font-weight="700" fill="#F8FAFC">组策略封堵</text>
+    <line x1="16" y1="54" x2="244" y2="54" stroke="#1E293B" stroke-width="1.2"/>
+    <text x="16" y="84"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="18" fill="#CBD5E1">ECSControl = 0</text>
+    <text x="16" y="112"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="18" fill="#CBD5E1">ComponentMode = 2</text>
+    <text x="16" y="140"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="18" fill="#CBD5E1">Allowlist - Forcelist</text>
+    <text x="16" y="164"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="16" fill="#64748B">HKLM 官方策略 · 23 项</text>
+  </g>
+
+  <!-- Layer 2 -->
+  <g transform="translate(328 122)">
+    <rect x="0" y="0" width="260" height="176" rx="12" fill="#121923" stroke="#243041" stroke-width="1.5"/>
+    <rect x="16" y="16" width="54" height="26" rx="6" fill="#0E2E26"/>
+    <text x="43" y="34" text-anchor="middle"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="16" font-weight="700" fill="#34D399">L2</text>
+    <text x="82" y="35"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="21" font-weight="700" fill="#F8FAFC">本地载荷清空</text>
+    <line x1="16" y1="54" x2="244" y2="54" stroke="#1E293B" stroke-width="1.2"/>
+    <text x="16" y="84"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="18" fill="#CBD5E1">Variations*SeedV2</text>
+    <text x="16" y="112"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="18" fill="#CBD5E1">EADPData Component</text>
+    <text x="16" y="140"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="18" fill="#CBD5E1">Domain Actions</text>
+    <text x="16" y="164"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="16" fill="#64748B">不触碰 Secure Preferences</text>
+  </g>
+
+  <!-- Layer 3 -->
+  <g transform="translate(608 122)">
+    <rect x="0" y="0" width="260" height="176" rx="12" fill="#121923" stroke="#243041" stroke-width="1.5"/>
+    <rect x="16" y="16" width="54" height="26" rx="6" fill="#0E2E26"/>
+    <text x="43" y="34" text-anchor="middle"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="16" font-weight="700" fill="#34D399">L3</text>
+    <text x="82" y="35"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="21" font-weight="700" fill="#F8FAFC">Hosts 域名屏蔽</text>
+    <line x1="16" y1="54" x2="244" y2="54" stroke="#1E293B" stroke-width="1.2"/>
+    <text x="16" y="84"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="17" fill="#FDA4AF">config.edge.skype.com</text>
+    <text x="16" y="112"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="16" fill="#FDA4AF">edgeassetservice.*</text>
+    <text x="16" y="140"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="17" fill="#34D399">edge.microsoft.com OK</text>
+    <text x="16" y="164"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="16" fill="#64748B">保留扩展商店与同步</text>
+  </g>
+
+  <!-- Layer 4 -->
+  <g transform="translate(888 122)">
+    <rect x="0" y="0" width="264" height="176" rx="12" fill="#121923" stroke="#243041" stroke-width="1.5"/>
+    <rect x="16" y="16" width="54" height="26" rx="6" fill="#0E2E26"/>
+    <text x="43" y="34" text-anchor="middle"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="16" font-weight="700" fill="#34D399">L4</text>
+    <text x="82" y="35"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="21" font-weight="700" fill="#F8FAFC">启动特性锁死</text>
+    <line x1="16" y1="54" x2="248" y2="54" stroke="#1E293B" stroke-width="1.2"/>
+    <text x="16" y="84"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="17" fill="#CBD5E1">--disable-features=</text>
+    <text x="16" y="112"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="16" fill="#94A3B8">PreventTabUpdateNTP</text>
+    <text x="16" y="138"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="16" fill="#94A3B8">EADPData · RevokeExt</text>
+    <text x="16" y="164"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="16" fill="#64748B">桌面 / 开始菜单 / 任务栏</text>
+  </g>
+
+  <!-- Connectors from L1..L4 down to L5 Guard Bar -->
+  <line x1="178" y1="298" x2="178" y2="328" stroke="#10B981" stroke-width="2" stroke-dasharray="4 4"/>
+  <line x1="458" y1="298" x2="458" y2="328" stroke="#10B981" stroke-width="2" stroke-dasharray="4 4"/>
+  <line x1="738" y1="298" x2="738" y2="328" stroke="#10B981" stroke-width="2" stroke-dasharray="4 4"/>
+  <line x1="1020" y1="298" x2="1020" y2="328" stroke="#10B981" stroke-width="2" stroke-dasharray="4 4"/>
+
+  <!-- Bottom Row: L5 Startup Guard Daemon -->
+  <g transform="translate(48 328)">
+    <rect x="0" y="0" width="1104" height="96" rx="14" fill="#0E1D1A" stroke="#166552" stroke-width="1.8"/>
+
+    <rect x="20" y="20" width="60" height="28" rx="6" fill="#10B981"/>
+    <text x="50" y="40" text-anchor="middle"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="17" font-weight="800" fill="#062018">L5</text>
+
+    <text x="96" y="42"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="23" font-weight="700" fill="#F8FAFC">PureEdgeGuard 开机自启守护进程（可选安装）</text>
+
+    <text x="96" y="74"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          font-size="18" fill="#A7F3D0">计划任务 \PureEdge\PureEdgeGuard · SYSTEM 隐藏运行 · 0 MB 常驻 · 开机 / 登录 / 15m 巡检</text>
+
+    <!-- Status Pill on Right -->
+    <rect x="912" y="26" width="172" height="44" rx="10" fill="#093026" stroke="#10B981" stroke-width="1.2"/>
+    <text x="998" y="54" text-anchor="middle"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="18" font-weight="700" fill="#34D399">DRIFT = AUTOFIX</text>
+  </g>
+</svg>
