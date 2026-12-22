@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg"
      width="1200" height="380" viewBox="0 0 1200 380"
      role="img" aria-labelledby="hero-title hero-desc">
-  <title id="hero-title">puredge - Microsoft Edge Anti-Cloud-Config and Extension Guard</title>
-  <desc id="hero-desc">Hero visual showing puredge blocking Microsoft Edge cloud-config push channels (ECS, EADPData, LowTrust Forcelist) and protecting New Tab extensions via local policies and an optional startup guard daemon.</desc>
+  <title id="hero-title">puredge - Complete Microsoft Edge Environment Purification and Guard Suite</title>
+  <desc id="hero-desc">Hero visual showing puredge as a complete Microsoft Edge purification and long-term guard suite blocking cloud-config tampering (ECS, EADPData), silent ad/shopping JS injection scripts, and post-close stealth background telemetry/ad processes via 64+5 local policies and an optional zero-RAM startup guard daemon.</desc>
 
   <defs>
     <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
@@ -25,11 +25,11 @@
   <!-- Left: Identity Block -->
   <g id="title-block" transform="translate(52 46)">
     <!-- Category pill -->
-    <rect x="0" y="0" width="396" height="34" rx="8" fill="#131C27" stroke="#263345" stroke-width="1.5"/>
+    <rect x="0" y="0" width="474" height="34" rx="8" fill="#131C27" stroke="#263345" stroke-width="1.5"/>
     <circle cx="18" cy="17" r="5" fill="#10B981"/>
     <text x="34" y="23"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="16" font-weight="600" fill="#94A3B8" letter-spacing="0.6">WINDOWS · EDGE CLOUD-CONFIG KILLER</text>
+          font-size="14" font-weight="600" fill="#94A3B8" letter-spacing="0.5">WINDOWS · EDGE ENVIRONMENT PURIFICATION SUITE</text>
 
     <!-- Project name -->
     <text x="0" y="116"
@@ -42,27 +42,27 @@
     <!-- Concrete value statement -->
     <text x="0" y="190"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="24" font-weight="600" fill="#E2E8F0">彻底斩断 Edge 云控配置下发</text>
+          font-size="24" font-weight="600" fill="#E2E8F0">一整套 Edge 环境纯净化与长效守护工具</text>
     <text x="0" y="224"
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          font-size="21" font-weight="400" fill="#94A3B8">终结新标签页扩展被“出于安全原因”自动关闭</text>
+          font-size="19" font-weight="400" fill="#94A3B8">反云控改配置 · 清静默广告脚本 · 斩关窗后台驻留 · 护扩展隐私</text>
 
     <!-- Metadata tags -->
     <g transform="translate(0 256)">
-      <rect x="0" y="0" width="152" height="36" rx="8" fill="#131C27" stroke="#253244" stroke-width="1.2"/>
-      <text x="76" y="24" text-anchor="middle"
+      <rect x="0" y="0" width="164" height="36" rx="8" fill="#131C27" stroke="#253244" stroke-width="1.2"/>
+      <text x="82" y="24" text-anchor="middle"
             font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-            font-size="17" font-weight="600" fill="#CBD5E1">23 HKLM 策略</text>
+            font-size="16" font-weight="600" fill="#CBD5E1">64+5 HKLM 策略</text>
 
-      <rect x="164" y="0" width="176" height="36" rx="8" fill="#131C27" stroke="#253244" stroke-width="1.2"/>
-      <text x="252" y="24" text-anchor="middle"
+      <rect x="176" y="0" width="172" height="36" rx="8" fill="#131C27" stroke="#253244" stroke-width="1.2"/>
+      <text x="262" y="24" text-anchor="middle"
             font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-            font-size="17" font-weight="600" fill="#10B981">可选开机守护</text>
+            font-size="16" font-weight="600" fill="#10B981">9 域名 · 开机守护</text>
 
-      <rect x="352" y="0" width="166" height="36" rx="8" fill="#131C27" stroke="#253244" stroke-width="1.2"/>
-      <text x="435" y="24" text-anchor="middle"
+      <rect x="360" y="0" width="162" height="36" rx="8" fill="#131C27" stroke="#253244" stroke-width="1.2"/>
+      <text x="441" y="24" text-anchor="middle"
             font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-            font-size="17" font-weight="600" fill="#CBD5E1">PS 5.1 / 7 · MIT</text>
+            font-size="16" font-weight="600" fill="#CBD5E1">PS 5.1 / 7 · MIT</text>
     </g>
   </g>
 
@@ -71,40 +71,40 @@
     <!-- Header label -->
     <text x="0" y="20"
           font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-          font-size="16" font-weight="700" fill="#64748B" letter-spacing="1.2">INTERCEPTION TOPOLOGY</text>
+          font-size="16" font-weight="700" fill="#64748B" letter-spacing="1.2">PURIFICATION TOPOLOGY</text>
 
     <!-- Cloud Threat Cards (Left Column of Schematic) -->
-    <!-- Card 1: ECS -->
+    <!-- Card 1: ECS + EADPData -->
     <g transform="translate(0 38)">
       <rect x="0" y="0" width="238" height="74" rx="10" fill="#17131B" stroke="#4C1D2E" stroke-width="1.5"/>
       <text x="16" y="30"
             font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-            font-size="19" font-weight="700" fill="#FDA4AF">ECS / Variations</text>
+            font-size="18" font-weight="700" fill="#FDA4AF">ECS / Cloud Config</text>
       <text x="16" y="56"
             font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-            font-size="16" fill="#94A3B8">15 KB -&gt; 59 B stub</text>
+            font-size="15" fill="#94A3B8">Variations/EADP -&gt; 0</text>
     </g>
 
-    <!-- Card 2: EADPData -->
+    <!-- Card 2: Ad / Shopping JS -->
     <g transform="translate(0 128)">
       <rect x="0" y="0" width="238" height="74" rx="10" fill="#17131B" stroke="#4C1D2E" stroke-width="1.5"/>
       <text x="16" y="30"
             font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-            font-size="19" font-weight="700" fill="#FDA4AF">EADPData / NTP</text>
+            font-size="18" font-weight="700" fill="#FDA4AF">Ads / Injected JS</text>
       <text x="16" y="56"
             font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-            font-size="16" fill="#94A3B8">156 KB -&gt; PURGED</text>
+            font-size="15" fill="#94A3B8">30+ MB bloat -&gt; PURGED</text>
     </g>
 
-    <!-- Card 3: LowTrust Forcelist -->
+    <!-- Card 3: Post-Close Stealth -->
     <g transform="translate(0 218)">
       <rect x="0" y="0" width="238" height="74" rx="10" fill="#17131B" stroke="#4C1D2E" stroke-width="1.5"/>
       <text x="16" y="30"
             font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-            font-size="19" font-weight="700" fill="#FDA4AF">LowTrust Block</text>
+            font-size="18" font-weight="700" fill="#FDA4AF">Post-Close Daemons</text>
       <text x="16" y="56"
             font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-            font-size="16" fill="#94A3B8">Forcelist -&gt; Allow</text>
+            font-size="15" fill="#94A3B8">PEH / AutoLaunch -&gt; OFF</text>
     </g>
 
     <!-- Arrows hitting the barrier -->
@@ -132,14 +132,14 @@
       <rect x="16" y="18" width="128" height="30" rx="6" fill="#0B3329"/>
       <text x="80" y="39" text-anchor="middle"
             font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-            font-size="16" font-weight="700" fill="#34D399">PROTECTED</text>
+            font-size="16" font-weight="700" fill="#34D399">PURIFIED</text>
 
       <text x="16" y="84"
             font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-            font-size="20" font-weight="700" fill="#F8FAFC">本地 Edge</text>
+            font-size="20" font-weight="700" fill="#F8FAFC">纯净 Edge</text>
       <text x="16" y="112"
             font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-            font-size="18" fill="#A7F3D0">新标签页常驻</text>
+            font-size="16" fill="#A7F3D0">零云控 · 零驻留</text>
 
       <line x1="16" y1="134" x2="144" y2="134" stroke="#17453A" stroke-width="1.2"/>
 
@@ -151,7 +151,7 @@
             font-size="16" fill="#6EE7B7">SYSTEM · 0 MB</text>
       <text x="16" y="216"
             font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-            font-size="16" fill="#94A3B8">15m drift fix</text>
+            font-size="16" fill="#94A3B8">~0.1s drift fix</text>
       <text x="16" y="240"
             font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
             font-size="15" fill="#64748B">Store: intact</text>
